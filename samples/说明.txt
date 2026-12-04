@@ -1,0 +1,22 @@
+FileMeow 示例目录
+=================
+
+这里放着用来体验各种渲染器的真实文件：
+
+  欢迎使用.md        Markdown 渲染、任务清单、代码块
+  设计系统落地规划.md 表格与长文档排版
+  渲染管线.js        JavaScript 高亮与大纲
+  主题.ts            TypeScript 类型与函数
+  统计.py            Python 缩进与注释
+  样式.css           CSS 变量
+  页面.html          沙箱内可交互的网页
+  数据样本.json      可折叠的 JSON 树
+  销售数据.csv       可排序筛选的表格
+  经营报表.xlsx      多工作表 Excel
+  分析.ipynb         Notebook 单元与输出
+  运行.log           日志着色
+  变更.diff          差异着色
+  打包样本.zip       压缩包条目浏览
+  文档.pdf           PDF 分页渲染
+
+试试：选中文件后按 Ctrl+Shift+D 进入分屏，改几个字再按 Ctrl+S。

@@ -1,0 +1,31 @@
+FileMeow
+Copyright 2026 FileMeow contributors
+
+This product includes software developed by the GenOffice / OpenDesk project:
+
+  OpenDesk Office integration package
+  Copyright 2026 BitClub
+
+  Based on GenOffice, Copyright 2026 Mainfunc, Inc.
+  Upstream source: https://gitcode.com/IntelliOS/GenOffice
+  Licensed under the Apache License, Version 2.0.
+
+The bundled Office runtime also embeds Univer, Tiptap, Konva and other
+open-source libraries; their licenses are included with the runtime and apply
+to those components.
+
+Additional third-party components used by FileMeow:
+
+  Electron                 MIT
+  CodeMirror 5             MIT
+  highlight.js             BSD-3-Clause
+  marked                   MIT
+  pdf.js                   Apache-2.0
+  SheetJS (xlsx)           Apache-2.0
+  mammoth.js               BSD-2-Clause
+  fflate                   MIT
+  DOMPurify                Apache-2.0 OR MPL-2.0
+  iconv-lite               MIT
+
+All third-party components remain under their respective licenses. See the
+LICENSE files shipped with each component for the full text.

@@ -1,0 +1,5 @@
+[
+  { "name": "y00-reset", "js": "localStorage.clear(); return 1;", "shot": false },
+  { "name": "y01-reload", "js": "location.reload(); return 1;", "reload": true, "shot": false },
+  { "name": "y02-welcome", "js": "const sleep=(ms)=>new Promise(r=>setTimeout(r,ms)); await sleep(600); for(let i=0;i<6 && document.querySelector('.tab');i++){ const b=document.querySelector('.tab.is-active .tab-close')||document.querySelector('.tab-close'); b&&b.click(); await sleep(300); } await sleep(5000); const w=document.getElementById('welcome'); return { tabs: document.querySelectorAll('.tab').length, welcomeVisible: w.classList.contains('is-visible'), welcomeOpacity: getComputedStyle(w).opacity, welcomeAnimation: getComputedStyle(w).animationName, scrimHidden: document.getElementById('scrim').hidden, dropveilHidden: document.getElementById('dropveil').hidden, bodyClass: document.body.className, pages: [...document.querySelectorAll('.modal-root:not([hidden]), .ctxmenu:not([hidden])')].length };", "settle": 300, "shot": true }
+]

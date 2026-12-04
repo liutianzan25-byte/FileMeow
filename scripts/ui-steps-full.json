@@ -1,0 +1,240 @@
+[
+  {
+    "name": "f00-clear",
+    "js": "localStorage.clear(); return 1;",
+    "shot": false
+  },
+  {
+    "name": "f01-reload",
+    "js": "location.reload(); return 1;",
+    "reload": true,
+    "shot": false
+  },
+  {
+    "name": "f02-boot",
+    "settle": 400,
+    "js": "const tabs=[...document.querySelectorAll('#tabs .tab')]; const md=document.querySelector('#pane-preview .md-body'); const tb=document.querySelector('#pane-preview .tb-label'); return { bootMs: window.__peekBootAt, ready: !!window.__peekReady, tabs: tabs.map(n=>n.textContent.trim()), root: document.getElementById('root-chip-label').textContent, rootTitle: document.getElementById('root-chip').title, treeNodes: document.querySelectorAll('#sidebar-body .node').length, sidebarTitle: document.getElementById('sidebar-title').textContent, mdH1: md?md.querySelectorAll('h1').length:0, mdH2: md?md.querySelectorAll('h2').length:0, tables: md?md.querySelectorAll('table').length:0, codeBlocks: md?md.querySelectorAll('pre').length:0, welcomeHidden: !document.getElementById('welcome').classList.contains('is-visible'), toolbarH: document.querySelector('#pane-preview .pane-toolbar')?.getBoundingClientRect().height, tbIcon: tb?.querySelector('svg')?.getBoundingClientRect().width, tbText: tb?.textContent, status: document.getElementById('statusbar').textContent.replace(/\\s+/g,' ').slice(0,160) };"
+  },
+  {
+    "name": "f03-expand-samples",
+    "js": "const n=[...document.querySelectorAll('#sidebar-body .node')].find(x=>x.textContent.includes('samples')); if(!n) return {found:false, names:[...document.querySelectorAll('#sidebar-body .node')].map(x=>x.textContent.trim()).slice(0,20)}; n.click(); return {found:true};",
+    "settle": 900
+  },
+  {
+    "name": "f04-open-json",
+    "js": "const n=[...document.querySelectorAll('#sidebar-body .node')].find(x=>x.textContent.includes('数据样本.json')); if(!n) return {found:false}; n.click(); return {found:true};",
+    "settle": 1100
+  },
+  {
+    "name": "f05-json-state",
+    "js": "const rootRow=document.querySelector('#pane-preview .jn-root > .jn-row'); return { active: document.querySelector('#tabs .tab.is-active')?.textContent.trim(), mode: document.getElementById('viewport').dataset.mode, jsonNodes: document.querySelectorAll('#pane-preview .jn').length, jsonTokens: document.querySelectorAll('#pane-preview .jn-key, #pane-preview .jn-str').length, rootRow: rootRow?.textContent, nullLeak: /null/.test(rootRow?.textContent || ''), toolbar: [...document.querySelectorAll('#pane-preview .pane-toolbar button')].map(b=>b.textContent.trim()).slice(0,16) };"
+  },
+  {
+    "name": "f06-open-csv",
+    "js": "const n=[...document.querySelectorAll('#sidebar-body .node')].find(x=>x.textContent.includes('销售数据.csv')); if(!n) return {found:false, nodes:[...document.querySelectorAll('#sidebar-body .node')].map(x=>x.textContent.trim())}; n.click(); return {found:true};",
+    "settle": 1100
+  },
+  {
+    "name": "f07-csv-state",
+    "js": "const rows=document.querySelectorAll('#pane-preview table tbody tr'); return { active: document.querySelector('#tabs .tab.is-active')?.textContent.trim(), rows: rows.length, headers: [...document.querySelectorAll('#pane-preview table thead th')].map(t=>t.textContent.trim()).slice(0,10), firstRow: rows[0]?.textContent.replace(/\\s+/g,' ').slice(0,90) };"
+  },
+  {
+    "name": "f08-open-image",
+    "js": "const n=[...document.querySelectorAll('#sidebar-body .node')].find(x=>x.textContent.includes('渐变.png')); if(!n) return {found:false}; n.click(); return {found:true};",
+    "settle": 1400
+  },
+  {
+    "name": "f09-image-state",
+    "js": "const img=document.querySelector('#pane-preview img'); return { active: document.querySelector('#tabs .tab.is-active')?.textContent.trim(), hasImg: !!img, natural: img&&img.complete?[img.naturalWidth,img.naturalHeight]:null, toolbar: [...document.querySelectorAll('#pane-preview .pane-toolbar button')].map(b=>b.title||b.textContent.trim()).slice(0,12) };"
+  },
+  {
+    "name": "f10-open-pdf",
+    "js": "const n=[...document.querySelectorAll('#sidebar-body .node')].find(x=>x.textContent.includes('文档.pdf')); if(!n) return {found:false}; n.click(); return {found:true};",
+    "settle": 600
+  },
+  {
+    "name": "f11-pdf-state",
+    "js": "const t0=performance.now(); let info={}; for(let i=0;i<40;i++){ await new Promise(r=>setTimeout(r,200)); const pane=document.getElementById('pane-preview'); const canv=pane.querySelectorAll('canvas').length; if(canv>=3){ info={elapsedMs:Math.round(performance.now()-t0), canvases:canv}; break; } info={elapsedMs:Math.round(performance.now()-t0), canvases:canv, text:pane.textContent.replace(/\\s+/g,' ').slice(0,90)}; } return { active: document.querySelector('#tabs .tab.is-active')?.textContent.trim(), canvases: info.canvases, elapsedMs: info.elapsedMs, pages: document.querySelectorAll('#pane-preview .pdf-page').length, text: document.getElementById('pane-preview').textContent.replace(/\\s+/g,' ').slice(0,120) };"
+  },
+  {
+    "name": "f12-open-html",
+    "js": "const n=[...document.querySelectorAll('#sidebar-body .node')].find(x=>x.textContent.includes('页面.html')); if(!n) return {found:false}; n.click(); return {found:true};",
+    "settle": 1800
+  },
+  {
+    "name": "f13-html-state",
+    "js": "const f=document.querySelector('#pane-preview iframe'); return { active: document.querySelector('#tabs .tab.is-active')?.textContent.trim(), hasFrame: !!f, src: f&&f.getAttribute('src')?.slice(0,80), sandbox: f&&f.getAttribute('sandbox'), text: document.getElementById('pane-preview').textContent.replace(/\\s+/g,' ').slice(0,100) };"
+  },
+  {
+    "name": "f14-open-xlsx",
+    "js": "const n=[...document.querySelectorAll('#sidebar-body .node')].find(x=>x.textContent.includes('经营报表.xlsx')); if(!n) return {found:false}; n.click(); return {found:true};",
+    "settle": 600
+  },
+  {
+    "name": "f15-xlsx-state",
+    "js": "const t0=performance.now(); let info={rows:0}; for(let i=0;i<50;i++){ await new Promise(r=>setTimeout(r,200)); const pane=document.getElementById('pane-preview'); const rows=pane.querySelectorAll('table tbody tr').length; if(rows){ info={elapsedMs:Math.round(performance.now()-t0), rows}; break; } info={elapsedMs:Math.round(performance.now()-t0), rows, text:pane.textContent.replace(/\\s+/g,' ').slice(0,90)}; } return { active: document.querySelector('#tabs .tab.is-active')?.textContent.trim(), rows: info.rows, elapsedMs: info.elapsedMs, sheetTabs: [...document.querySelectorAll('#pane-preview .sheet-tab')].map(b=>b.textContent.trim()), text: document.getElementById('pane-preview').textContent.replace(/\\s+/g,' ').slice(0,120) };"
+  },
+  {
+    "name": "f16-open-docx",
+    "js": "const n=[...document.querySelectorAll('#sidebar-body .node')].find(x=>x.textContent.includes('说明.txt')); if(!n) return {found:false}; n.click(); return {found:true};",
+    "settle": 1000
+  },
+  {
+    "name": "f17-txt-state",
+    "js": "return { active: document.querySelector('#tabs .tab.is-active')?.textContent.trim(), text: document.getElementById('pane-preview').textContent.replace(/\\s+/g,' ').slice(0,120), tabsCount: document.querySelectorAll('#tabs .tab').length };"
+  },
+  {
+    "name": "f18-back-to-md",
+    "js": "const n=[...document.querySelectorAll('#tabs .tab')].find(x=>x.textContent.includes('欢迎使用')); if(!n) return {found:false}; n.click(); return {found:true};",
+    "settle": 1000
+  },
+  {
+    "name": "f19-split-click",
+    "click": ".mode-btn[data-mode=split]",
+    "settle": 1200,
+    "js": "return { mode: document.getElementById('viewport').dataset.mode, cmVisible: !!document.querySelector('#pane-source .CodeMirror')?.offsetParent, cmLines: document.querySelectorAll('#pane-source .CodeMirror-line').length, docLen: document.querySelector('#pane-source .CodeMirror')?.CodeMirror.getValue().length };"
+  },
+  {
+    "name": "f20-focus-cm",
+    "js": "const cm=document.querySelector('#pane-source .CodeMirror').CodeMirror; cm.focus(); cm.setCursor({line:0,ch:0}); return { focused: document.activeElement.className.slice(0,40), len: cm.getValue().length };",
+    "shot": false
+  },
+  {
+    "name": "f21-type",
+    "type": "AUTOTEST ",
+    "settle": 800,
+    "js": "const cm=document.querySelector('#pane-source .CodeMirror').CodeMirror; return { len: cm.getValue().length, head: cm.getValue().slice(0,30), dirty: document.querySelector('#tabs .tab.is-active')?.className, status: document.getElementById('statusbar').textContent.replace(/\\s+/g,' ').slice(0,90) };"
+  },
+  {
+    "name": "f22-save",
+    "press": ["Ctrl+S"],
+    "settle": 1400,
+    "js": "const st=await import('/js/state.js'); const t=st.activeTab(); const j=await (await fetch('/api/file?path='+encodeURIComponent(t.path))).json(); return { status: document.getElementById('statusbar').textContent.replace(/\\s+/g,' ').slice(0,100), dirty: t.dirty, fileLen: j.content.length, fileHead: j.content.slice(0,30), toast: document.querySelector('.toast')?.textContent };"
+  },
+  {
+    "name": "f23-preview-after-save",
+    "click": ".mode-btn[data-mode=preview]",
+    "settle": 1100,
+    "js": "return { mode: document.getElementById('viewport').dataset.mode, previewHasAutotest: document.getElementById('pane-preview').textContent.includes('AUTOTEST') };"
+  },
+  {
+    "name": "f24-quick-open",
+    "press": ["Ctrl+P"],
+    "settle": 800,
+    "js": "const p=document.getElementById('palette'); return { paletteOpen: !p.hidden, focused: document.activeElement.tagName, placeholder: document.activeElement.placeholder };",
+    "shot": false
+  },
+  {
+    "name": "f25-quick-open-type",
+    "type": "统计",
+    "settle": 1000,
+    "js": "return { items: [...document.querySelectorAll('.palette-item')].map(n=>n.textContent.replace(/\\s+/g,' ').trim()).slice(0,6), count: document.querySelectorAll('.palette-item').length, nullLeak: [...document.querySelectorAll('.palette-item')].some(n=>/null/.test(n.textContent)) };"
+  },
+  {
+    "name": "f26-quick-open-enter",
+    "press": ["Enter"],
+    "settle": 1400,
+    "js": "return { active: document.querySelector('#tabs .tab.is-active')?.textContent.trim(), mode: document.getElementById('viewport').dataset.mode, codeLines: document.querySelectorAll('#pane-preview .code-line, #pane-preview [class*=code]').length, text: document.getElementById('pane-preview').textContent.replace(/\\s+/g,' ').slice(0,100) };"
+  },
+  {
+    "name": "f27-command-palette",
+    "press": ["Ctrl+Shift+P"],
+    "settle": 700,
+    "js": "return { open: !document.getElementById('palette').hidden, value: document.querySelector('#palette input')?.value, items: [...document.querySelectorAll('.palette-item')].map(n=>n.textContent.replace(/\\s+/g,' ').trim()).slice(0,8) };",
+    "shot": false
+  },
+  {
+    "name": "f28-command-light",
+    "type": "浅色",
+    "settle": 800,
+    "js": "return { items: [...document.querySelectorAll('.palette-item')].map(n=>n.textContent.replace(/\\s+/g,' ').trim()).slice(0,4) };",
+    "shot": false
+  },
+  {
+    "name": "f29-command-enter",
+    "press": ["Enter"],
+    "settle": 1000,
+    "js": "return { theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor };"
+  },
+  {
+    "name": "f30-back-dark",
+    "press": ["Ctrl+Shift+L"],
+    "settle": 800,
+    "js": "return { theme: document.documentElement.dataset.theme };"
+  },
+  {
+    "name": "f31-search-open",
+    "press": ["Ctrl+Shift+F"],
+    "settle": 900,
+    "js": "return { title: document.getElementById('sidebar-title').textContent, hasInput: !!document.querySelector('#sidebar-body .side-search input'), focused: document.activeElement.tagName + '/' + (document.activeElement.placeholder||''), emptyText: document.getElementById('sidebar-body').textContent.replace(/\\s+/g,' ').slice(0,90) };"
+  },
+  {
+    "name": "f32-search-type",
+    "type": "registry",
+    "settle": 2400,
+    "js": "const i=document.querySelector('#sidebar-body .side-search input'); return { value: i?.value, rows: document.querySelectorAll('#sidebar-body .row-item').length, groups: document.querySelectorAll('#sidebar-body .side-section').length, foot: document.getElementById('sidebar-foot').textContent.replace(/\\s+/g,' ').trim(), firstRow: document.querySelector('#sidebar-body .row-item')?.textContent.replace(/\\s+/g,' ').trim().slice(0,80) };"
+  },
+  {
+    "name": "f33-search-open-result",
+    "click": "#sidebar-body .row-item",
+    "settle": 1600,
+    "js": "return { active: document.querySelector('#tabs .tab.is-active')?.textContent.trim(), mode: document.getElementById('viewport').dataset.mode };"
+  },
+  {
+    "name": "f34-outline-open",
+    "press": ["Ctrl+Shift+O"],
+    "settle": 900,
+    "js": "return { title: document.getElementById('sidebar-title').textContent, items: [...document.querySelectorAll('.outline-item')].map(n=>n.textContent.replace(/\\s+/g,' ').trim()).slice(0,8) };"
+  },
+  {
+    "name": "f35-settings-view",
+    "click": "#activitybar .act-btn[data-view=settings]",
+    "settle": 900,
+    "js": "return { title: document.getElementById('sidebar-title').textContent, rows: document.querySelectorAll('.set-row').length, roots: document.querySelectorAll('.root-item').length };"
+  },
+  {
+    "name": "f36-explorer",
+    "press": ["Ctrl+Shift+E"],
+    "settle": 800,
+    "js": "return { title: document.getElementById('sidebar-title').textContent, nodes: document.querySelectorAll('#sidebar-body .node').length };"
+  },
+  {
+    "name": "f37-focus-mode",
+    "press": ["Ctrl+Shift+Enter"],
+    "settle": 800,
+    "js": "return { focus: document.getElementById('app').classList.contains('focus-mode'), sidebarDisplay: getComputedStyle(document.getElementById('sidebar')).display };"
+  },
+  {
+    "name": "f38-exit-focus",
+    "press": ["Escape"],
+    "settle": 700,
+    "js": "return { focus: document.getElementById('app').classList.contains('focus-mode'), sidebarDisplay: getComputedStyle(document.getElementById('sidebar')).display };"
+  },
+  {
+    "name": "f39-tab-switch-doc",
+    "js": "const st=await import('/js/state.js'); const tabs=st.state.tabs; const md=tabs.find(t=>t.path&&t.path.endsWith('欢迎使用.md')); const other=tabs.find(t=>t.path&&t.path.endsWith('数据样本.json')); if(!other) return {skip:true, names:tabs.map(t=>t.name)}; window.__peekOpen(other.path,{mode:'source'}); await new Promise(r=>setTimeout(r,900)); const cm=document.querySelector('#pane-source .CodeMirror')?.CodeMirror; return { active: st.activeTab()?.name, mode: st.activeTab()?.mode, docLen: st.activeTab()?.doc?.getValue().length, cmLen: cm?.getValue().length, mdDocLen: md?.doc?.getValue().length, mdMetaLen: md?.meta?.content?.length };",
+    "settle": 400
+  },
+  {
+    "name": "f40-back-md-split",
+    "js": "const st=await import('/js/state.js'); const md=st.state.tabs.find(t=>t.path&&t.path.endsWith('欢迎使用.md')); window.__peekOpen(md.path,{mode:'split'}); await new Promise(r=>setTimeout(r,1000)); const cm=document.querySelector('#pane-source .CodeMirror')?.CodeMirror; return { active: st.activeTab()?.name, mode: st.activeTab()?.mode, docLen: st.activeTab()?.doc?.getValue().length, cmLen: cm?.getValue().length, sameDoc: cm?.getDoc()===st.activeTab()?.doc, head: st.activeTab()?.doc?.getValue().slice(0,24) };"
+  },
+  {
+    "name": "f41-final-save",
+    "press": ["Ctrl+S"],
+    "settle": 1400,
+    "js": "const st=await import('/js/state.js'); const t=st.activeTab(); const j=await (await fetch('/api/file?path='+encodeURIComponent(t.path))).json(); return { fileLen: j.content.length, fileHead: j.content.slice(0,24), dirty: t.dirty };"
+  },
+  {
+    "name": "f42-dirty-dot-active",
+    "js": "const st=await import('/js/state.js'); const cm=document.querySelector('#pane-source .CodeMirror')?.CodeMirror; if(cm){ cm.replaceRange('X',{line:0,ch:0}); } await new Promise(r=>setTimeout(r,300)); const tabs=[...document.querySelectorAll('#tabs .tab')]; const active=tabs.find(t=>t.classList.contains('is-active')); const dot=active?.querySelector('.tab-dot'); const close=active?.querySelector('.tab-close'); return { activeDirty: active?.classList.contains('is-dirty'), dotDisplay: dot?getComputedStyle(dot).display:null, closeOpacity: close?getComputedStyle(close).opacity:null, dirtyTabs: tabs.filter(t=>t.classList.contains('is-dirty')).length };",
+    "shot": false
+  },
+  {
+    "name": "f43-dirty-dot-inactive",
+    "click": "#tabs .tab",
+    "nth": 1,
+    "settle": 700,
+    "js": "const tabs=[...document.querySelectorAll('#tabs .tab')]; const dirty=tabs.find(t=>t.classList.contains('is-dirty')); const clean=tabs.find(t=>!t.classList.contains('is-dirty')); const dirtyDot=dirty?.querySelector('.tab-dot'); const cleanDot=clean?.querySelector('.tab-dot'); return { activeName: document.querySelector('#tabs .tab.is-active')?.textContent.trim(), inactiveDirtyDot: dirtyDot?getComputedStyle(dirtyDot).display:'none', cleanDot: cleanDot?getComputedStyle(cleanDot).display:null, dirtyTab: dirty?.textContent.trim() };"
+  }
+]

@@ -1,0 +1,254 @@
+/* Print preview window + "print to paper" styles.
+ *
+ * The window is rendered from /print.html (same origin as FileMeow) so it can
+ * reuse the app's light-theme variables and Markdown/table styling, then the
+ * main process calls webContents.print() on it. Everything here is meant for
+ * paper: white background, black text, no app chrome. */
+
+html[data-theme="light"] {
+  color-scheme: light;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #fff !important;
+  color: #16181c !important;
+}
+
+body {
+  font: 13px/1.65 "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.print-root {
+  padding: 4mm 3mm;
+}
+
+.print-loading {
+  padding: 70px 20px;
+  text-align: center;
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.print-error {
+  margin: 40px;
+  padding: 16px 18px;
+  border: 1px solid #f0b8b8;
+  border-radius: 8px;
+  background: #fff5f5;
+  color: #b42318;
+  font-size: 13px;
+}
+
+/* ------------------------------------------------------------------ plain text */
+
+.print-pre {
+  margin: 0;
+  font: 12px/1.62 "Cascadia Mono", "Consolas", "Sarasa Mono SC", "Courier New", monospace;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  color: #16181c;
+}
+
+/* ------------------------------------------------------------------ csv / table */
+
+.print-table {
+  width: 100%;
+}
+
+.grid-table {
+  border-collapse: collapse !important;
+  border-spacing: 0 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  font-size: 11.5px;
+  color: #16181c;
+}
+
+.grid-table th,
+.grid-table td {
+  border: 1px solid #d3d8df !important;
+  padding: 3px 7px !important;
+  background: #fff !important;
+  color: #16181c !important;
+  height: auto !important;
+}
+
+.grid-table thead th,
+.grid-table th {
+  background: #f2f4f7 !important;
+  font-weight: 600;
+}
+
+.grid-table .row-num {
+  color: #8a9099 !important;
+  background: #fafbfc !important;
+}
+
+/* ------------------------------------------------------------------ markdown */
+
+.md-body {
+  max-width: none !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  font-size: 12.5px !important;
+  line-height: 1.7 !important;
+  color: #1f2328 !important;
+  background: #fff !important;
+}
+
+/* Paper is light even when the app runs in dark mode, so pin the text colors
+   instead of relying on the theme variables the preview normally uses. */
+.md-body p,
+.md-body li,
+.md-body td,
+.md-body th,
+.md-body dt,
+.md-body dd,
+.md-body figcaption {
+  color: #1f2328 !important;
+}
+
+.md-body h1,
+.md-body h2,
+.md-body h3,
+.md-body h4,
+.md-body h5,
+.md-body h6 {
+  color: #111418 !important;
+  margin: 1.1em 0 .45em !important;
+}
+
+.md-body h1 { font-size: 21px !important; }
+.md-body h2 { font-size: 17px !important; }
+.md-body h3 { font-size: 15px !important; }
+.md-body p { margin: .55em 0 !important; }
+.md-body a { color: #0b57d0 !important; text-decoration: none; }
+.md-body strong { color: #111 !important; }
+.md-body hr { border: 0; border-top: 1px solid #d7dce2; margin: 1em 0; }
+.md-body blockquote {
+  margin: .8em 0 !important;
+  padding: .2em .9em !important;
+  border-left: 3px solid #c2c9d2 !important;
+  color: #41474f !important;
+  background: #fafbfc !important;
+}
+.md-body pre {
+  margin: .7em 0 !important;
+  padding: 10px 12px !important;
+  background: #f6f8fa !important;
+  border: 1px solid #e2e6eb !important;
+  border-radius: 6px !important;
+  color: #1f2328 !important;
+  white-space: pre-wrap !important;
+  overflow-wrap: break-word;
+  page-break-inside: avoid;
+}
+.md-body pre code {
+  background: none !important;
+  color: #1f2328 !important;
+}
+.md-body code {
+  background: #f1f3f6 !important;
+  color: #1f2328 !important;
+  border: 1px solid #e4e8ed;
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.md-body .code-head {
+  background: #eef1f5 !important;
+  color: #5b6470 !important;
+  border-bottom: 1px solid #dfe4ea !important;
+}
+.md-body table {
+  border-collapse: collapse !important;
+  width: 100% !important;
+  margin: .7em 0 !important;
+}
+.md-body table th,
+.md-body table td {
+  border: 1px solid #cfd6de !important;
+  padding: 4px 8px !important;
+  color: #16181c !important;
+  background: #fff !important;
+}
+.md-body table th {
+  background: #f2f4f7 !important;
+  font-weight: 600;
+}
+.md-body img {
+  max-width: 100% !important;
+  height: auto;
+}
+.md-body .md-table-wrap {
+  overflow: visible !important;
+}
+.md-body .md-anchor {
+  display: none !important;
+}
+.md-body .md-callout {
+  background: #f7f9fb !important;
+  border: 1px solid #dfe4ea !important;
+  border-left: 3px solid #94a3b8 !important;
+  color: #1f2937 !important;
+  page-break-inside: avoid;
+}
+.md-body .md-callout-title {
+  color: #334155 !important;
+}
+.md-body .md-frontmatter {
+  background: #f7f9fb !important;
+  border: 1px solid #dfe4ea !important;
+  color: #3f4750 !important;
+}
+
+/* ------------------------------------------------------------------ pdf pages */
+
+.pdf-print-page {
+  display: flex;
+  justify-content: center;
+  page-break-after: always;
+  break-after: page;
+  margin: 0;
+  padding: 0;
+}
+
+.pdf-print-page:last-child {
+  page-break-after: auto;
+  break-after: auto;
+}
+
+.pdf-print-img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+
+/* ------------------------------------------------------------------ paper rules */
+
+@page {
+  margin: 12mm;
+}
+
+@media print {
+  html, body {
+    background: #fff !important;
+  }
+  .print-root {
+    padding: 0;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    page-break-after: avoid;
+    break-after: avoid;
+  }
+  tr, img, .md-callout {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}

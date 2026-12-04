@@ -1,0 +1,165 @@
+[
+  {
+    "name": "e00-clear",
+    "js": "localStorage.clear(); return 1;",
+    "shot": false
+  },
+  {
+    "name": "e01-reload",
+    "js": "location.reload(); return 1;",
+    "reload": true,
+    "shot": false
+  },
+  {
+    "name": "e02-fixtures",
+    "nodeWrite": [
+      { "path": "C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/artifacts/testbed/conflict.txt", "content": "original conflict content\nline two\n" },
+      { "path": "C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/artifacts/testbed/guard.md", "content": "# Guard Test\n\nThis content must never be truncated by an empty editor buffer.\n" }
+    ],
+    "shot": false
+  },
+  {
+    "name": "e02b-settings",
+    "js": "window.__peekSetSetting({ theme: 'dark', wordWrap: true, fontSize: 14 }); await new Promise(r=>setTimeout(r,300)); return { theme: document.documentElement.dataset.theme };",
+    "shot": false
+  },
+  {
+    "name": "e03-expand-samples",
+    "js": "const n=[...document.querySelectorAll('#sidebar-body .node')].find(x=>x.textContent.includes('samples')); n&&n.click(); return {found:!!n};",
+    "settle": 800,
+    "shot": false
+  },
+  {
+    "name": "e04-archive-open",
+    "js": "const n=[...document.querySelectorAll('#sidebar-body .node')].find(x=>x.textContent.includes('打包样本.zip')); n&&n.click(); return {found:!!n};",
+    "settle": 1200
+  },
+  {
+    "name": "e05-archive-state",
+    "js": "return { rows: document.querySelectorAll('#pane-preview .zip-row').length, names: [...document.querySelectorAll('#pane-preview .zip-name')].map(n=>n.textContent.trim()), toolbar: [...document.querySelectorAll('#pane-preview .pane-toolbar button')].map(b=>b.textContent.trim()).slice(0,8) };"
+  },
+  {
+    "name": "e06-archive-entry",
+    "js": "const row=[...document.querySelectorAll('#pane-preview .zip-row')].find(n=>n.textContent.includes('README')); if(!row) return {found:false}; row.click(); await new Promise(r=>setTimeout(r,700)); return {found:true, text:document.getElementById('pane-preview').textContent.replace(/\\s+/g,' ').slice(0,160), backBtn:!!document.querySelector('#pane-preview .hint-bar .btn')};",
+    "settle": 300
+  },
+  {
+    "name": "e07-binary",
+    "js": "await window.__peekOpen('C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/samples/样本.bin'); await new Promise(r=>setTimeout(r,900)); return { rows: document.querySelectorAll('#pane-preview .hex-row, #pane-preview .hex-line').length, text: document.getElementById('pane-preview').textContent.replace(/\\s+/g,' ').slice(0,140) };",
+    "shot": false
+  },
+  {
+    "name": "e08-notebook",
+    "js": "await window.__peekOpen('C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/samples/分析.ipynb'); await new Promise(r=>setTimeout(r,1100)); return { cells: document.querySelectorAll('#pane-preview .nb-cell').length, text: document.getElementById('pane-preview').textContent.replace(/\\s+/g,' ').slice(0,160) };"
+  },
+  {
+    "name": "e09-diff",
+    "js": "await window.__peekOpen('C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/samples/变更.diff'); await new Promise(r=>setTimeout(r,900)); return { addLines: document.querySelectorAll('#pane-preview .diff-add, #pane-preview .dl-add').length, delLines: document.querySelectorAll('#pane-preview .diff-del, #pane-preview .dl-del').length, text: document.getElementById('pane-preview').textContent.replace(/\\s+/g,' ').slice(0,140) };"
+  },
+  {
+    "name": "e10-audio",
+    "js": "await window.__peekOpen('C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/samples/提示音.wav'); await new Promise(r=>setTimeout(r,1200)); const a=document.querySelector('#pane-preview audio'); return { hasAudio: !!a, duration: a ? Number(a.duration.toFixed(2)) : null, src: a ? a.getAttribute('src')?.slice(0,40) : null, text: document.getElementById('pane-preview').textContent.replace(/\\s+/g,' ').slice(0,100) };"
+  },
+  {
+    "name": "e11-svg",
+    "js": "await window.__peekOpen('C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/samples/图形.svg'); await new Promise(r=>setTimeout(r,900)); const img=document.querySelector('#pane-preview img'); return { hasImg: !!img, natural: img&&img.complete?[img.naturalWidth,img.naturalHeight]:null, text: document.getElementById('pane-preview').textContent.replace(/\\s+/g,' ').slice(0,90) };"
+  },
+  {
+    "name": "e12-font",
+    "js": "await window.__peekOpen('C:/Windows/Fonts/consola.ttf'); await new Promise(r=>setTimeout(r,1400)); return { text: document.getElementById('pane-preview').textContent.replace(/\\s+/g,' ').slice(0,180), specimens: document.querySelectorAll('#pane-preview .font-specimen, #pane-preview [class*=font]').length, tabs: (await import('/js/state.js')).state.tabs.length };"
+  },
+  {
+    "name": "e13-docx",
+    "js": "const st=await import('/js/state.js'); await window.__peekOpen('C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/samples/产品说明.docx'); await new Promise(r=>setTimeout(r,1600)); const art=document.querySelector('#pane-preview .docx-body'); return { active: st.activeTab()?.name, headings: art?art.querySelectorAll('h1,h2,h3').length:0, tables: art?art.querySelectorAll('table').length:0, rows: art?art.querySelectorAll('table tr').length:0, text: document.getElementById('pane-preview').textContent.replace(/\\s+/g,' ').slice(0,160), outline: document.querySelectorAll('#sidebar-body .outline-item').length };"
+  },
+  {
+    "name": "e14-pptx",
+    "js": "const st=await import('/js/state.js'); await window.__peekOpen('C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/samples/产品演示.pptx'); await new Promise(r=>setTimeout(r,1600)); return { active: st.activeTab()?.name, slides: document.querySelectorAll('#pane-preview .slide-card').length, titles: [...document.querySelectorAll('#pane-preview .slide-title')].map(n=>n.textContent.trim()), text: document.getElementById('pane-preview').textContent.replace(/\\s+/g,' ').slice(0,160) };"
+  },
+  {
+    "name": "e15-conflict-prepare",
+    "js": "const st=await import('/js/state.js'); await window.__peekOpen('C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/artifacts/testbed/conflict.txt',{mode:'split'}); await new Promise(r=>setTimeout(r,800)); const cm=document.querySelector('#pane-source .CodeMirror').CodeMirror; cm.focus(); cm.setCursor({line:0,ch:0}); return { name: st.activeTab()?.name, mode: st.activeTab()?.mode, docLen: st.activeTab()?.doc?.getValue().length };",
+    "shot": false
+  },
+  {
+    "name": "e16-conflict-type",
+    "type": "LOCALEDIT ",
+    "settle": 600,
+    "js": "const st=await import('/js/state.js'); const t=st.activeTab(); return { dirty: t.dirty, docLen: t.doc.getValue().length, mtime: t.meta.mtime };",
+    "shot": false
+  },
+  {
+    "name": "e17-conflict-external",
+    "nodeWrite": { "path": "C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/artifacts/testbed/conflict.txt", "content": "EXTERNALLY CHANGED CONTENT\nline two\n" },
+    "settle": 2200,
+    "js": "return { toasts: [...document.querySelectorAll('.toast')].map(n=>n.textContent.replace(/\\s+/g,' ').trim()).slice(-3) };",
+    "shot": false
+  },
+  {
+    "name": "e18-conflict-save",
+    "press": ["Ctrl+S"],
+    "settle": 900,
+    "js": "const modal=document.querySelector('#modal-root .modal'); return { modalOpen: !document.getElementById('modal-root').hidden, title: modal?.querySelector('h3')?.textContent, buttons: [...document.querySelectorAll('#modal-root .modal-foot .btn')].map(b=>b.textContent.trim()), desc: modal?.querySelector('p')?.textContent };"
+  },
+  {
+    "name": "e19-conflict-cancel",
+    "click": "#modal-root .modal-foot .btn",
+    "settle": 600,
+    "js": "const st=await import('/js/state.js'); const j=await (await fetch('/api/file?path='+encodeURIComponent(st.activeTab().path))).json(); return { modalClosed: document.getElementById('modal-root').hidden, fileHead: j.content.slice(0,20), dirty: st.activeTab().dirty };"
+  },
+  {
+    "name": "e20-guard-open",
+    "js": "const st=await import('/js/state.js'); await window.__peekOpen('C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/artifacts/testbed/guard.md',{mode:'split'}); await new Promise(r=>setTimeout(r,900)); const t=st.activeTab(); const cm=document.querySelector('#pane-source .CodeMirror').CodeMirror; t.doc=window.CodeMirror.Doc('', null); cm.swapDoc(t.doc); t.dirty=false; return { name:t.name, docLen:t.doc.getValue().length, metaLen:t.meta.content.length, dirty:t.dirty };",
+    "shot": false
+  },
+  {
+    "name": "e21-guard-save-blocked",
+    "press": ["Ctrl+S"],
+    "settle": 900,
+    "js": "const st=await import('/js/state.js'); const t=st.activeTab(); const j=await (await fetch('/api/file?path='+encodeURIComponent(t.path))).json(); return { fileHead: j.content.slice(0,30), fileLen: j.content.length, docLen: t.doc.getValue().length, metaLen: t.meta.content.length, dirty: t.dirty, toasts: [...document.querySelectorAll('.toast')].map(n=>n.textContent.replace(/\\s+/g,' ').trim()).slice(-2) };"
+  },
+  {
+    "name": "e22-guard-save-ok",
+    "press": ["Ctrl+S"],
+    "settle": 1200,
+    "js": "const st=await import('/js/state.js'); const t=st.activeTab(); const j=await (await fetch('/api/file?path='+encodeURIComponent(t.path))).json(); return { fileHead: j.content.slice(0,30), fileLen: j.content.length, docLen: t.doc.getValue().length, dirty: t.dirty, toast: document.querySelector('.toast')?.textContent };"
+  },
+  {
+    "name": "e23-sse-create",
+    "nodeWrite": { "path": "C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/artifacts/testbed/sse.txt", "content": "sse v1\n" },
+    "js": "await window.__peekOpen('C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/artifacts/testbed/sse.txt'); await new Promise(r=>setTimeout(r,800)); const st=await import('/js/state.js'); const t=st.activeTab(); return { name:t.name, metaLen:t.meta.content.length, mode:t.mode };",
+    "shot": false
+  },
+  {
+    "name": "e24-sse-change",
+    "nodeWrite": { "path": "C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/artifacts/testbed/sse.txt", "content": "sse v2 externally modified\n" },
+    "settle": 1600,
+    "js": "const st=await import('/js/state.js'); const t=st.activeTab(); return { metaLen:t.meta.content.length, metaHead:t.meta.content.slice(0,30), docLen:t.doc?.getValue().length, docHead:t.doc?.getValue().slice(0,30), toasts: [...document.querySelectorAll('.toast')].map(n=>n.textContent.replace(/\\s+/g,' ').trim()).slice(-2) };"
+  },
+  {
+    "name": "e25-sse-removed",
+    "nodeDelete": "C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/artifacts/testbed/sse.txt",
+    "settle": 1600,
+    "js": "const st=await import('/js/state.js'); const t=st.activeTab(); return { missing: t.missing, toasts: [...document.querySelectorAll('.toast')].map(n=>n.textContent.replace(/\\s+/g,' ').trim()).slice(-2) };"
+  },
+  {
+    "name": "e26-bom-create",
+    "nodeWrite": { "path": "C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/artifacts/testbed/bom.md", "content": "\uFEFF# BOM 编码测试\n\n- 第一行\n- 第二行\n" },
+    "js": "await window.__peekOpen('C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/artifacts/testbed/bom.md',{mode:'split'}); await new Promise(r=>setTimeout(r,900)); const st=await import('/js/state.js'); const t=st.activeTab(); const cm=document.querySelector('#pane-source .CodeMirror').CodeMirror; cm.focus(); cm.setCursor({line:2,ch:4}); return { name:t.name, encoding:t.meta.encoding, bom:t.meta.bom, docLen:t.doc.getValue().length, head:t.doc.getValue().slice(0,14) };",
+    "shot": false
+  },
+  {
+    "name": "e27-bom-type",
+    "type": "X",
+    "settle": 500,
+    "js": "const st=await import('/js/state.js'); const t=st.activeTab(); return { dirty:t.dirty, docHead:t.doc.getValue().slice(0,40) };",
+    "shot": false
+  },
+  {
+    "name": "e28-bom-save",
+    "press": ["Ctrl+S"],
+    "settle": 1200,
+    "js": "const st=await import('/js/state.js'); const t=st.activeTab(); return { encoding:t.meta.encoding, bom:t.meta.bom, dirty:t.dirty, toast:document.querySelector('.toast')?.textContent };",
+    "nodeRead": "C:/Users/18069/Documents/Qoder/2026-12-03/833e2343/artifacts/testbed/bom.md"
+  }
+]

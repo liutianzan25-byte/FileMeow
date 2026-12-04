@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>预览沙箱示例</title>
+<style>
+  body { margin: 0; font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+         background: linear-gradient(150deg, #101317, #1b2027 60%, #16221f); color: #e8ecf2; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 48px 28px; }
+  h1 { font-size: 28px; margin: 0 0 10px; }
+  h1 span { color: #38d9c0; }
+  p { color: #a7b1bf; line-height: 1.8; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin-top: 22px; }
+  .tile { border: 1px solid #2a313a; border-radius: 10px; padding: 14px; background: #161a1f; }
+  .tile b { display: block; color: #38d9c0; font-size: 22px; }
+  .tile span { font-size: 12px; color: #6d7784; }
+  button { margin-top: 22px; padding: 9px 16px; border-radius: 8px; border: 1px solid #38d9c0;
+           background: rgba(56,217,192,.14); color: #38d9c0; cursor: pointer; font-size: 13px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>HTML 在<span>沙箱</span>里渲染</h1>
+    <p>这个页面通过本地路径镜像路由加载，iframe 使用不透明源，脚本可以运行但无法访问应用本身的数据。</p>
+    <div class="grid">
+      <div class="tile"><b>14</b><span>支持格式</span></div>
+      <div class="tile"><b>60+</b><span>高亮语言</span></div>
+      <div class="tile"><b>0</b><span>上传字节</span></div>
+    </div>
+    <button onclick="this.textContent='点击生效 ✓'">测试交互</button>
+  </div>
+</body>
+</html>

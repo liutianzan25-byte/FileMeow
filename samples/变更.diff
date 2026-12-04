@@ -1,0 +1,16 @@
+diff --git a/public/js/preview.js b/public/js/preview.js
+index 3f9a1c2..b7d40e8 100644
+--- a/public/js/preview.js
++++ b/public/js/preview.js
+@@ -12,7 +12,9 @@ const REGISTRY = {
+   markdown: renderMarkdown,
+   code: renderCode,
+   json: renderJson,
++  csv: renderCsv,
++  sheet: renderSheet,
+ };
+@@ -40,6 +42,7 @@ export function pickRenderer(tab) {
+-  return 'code';
++  if (tab.meta?.kind === 'binary') return 'binary';
++  return 'code';
+ }

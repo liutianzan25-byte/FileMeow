@@ -1,0 +1,353 @@
+import { el, esc, baseName, dirName, fmtAgo, fmtBytes, debounce, highlightMatch } from './util.js';
+import { icon, fileKind } from './icons.js';
+import { api } from './api.js';
+import { state, setSettings, setUI, activeTab, persistConfig, pruneRecents } from './state.js';
+import { ctxMenu, toast, emptyState, confirmDialog } from './ui.js';
+import { createTree } from './tree.js';
+import { openPath, bookmarkEntry, entryContextMenu, copyPath } from './ops.js';
+
+let host, head, actions, foot;
+let tree = null;
+let currentView = null;
+let outlineData = [];
+let searchState = { q: '', regex: false, case: false, results: [], scanned: 0 };
+
+export function initSidebar({ body, headEl, actionsEl, footEl }) {
+  host = body;
+  head = headEl;
+  actions = actionsEl;
+  foot = footEl;
+}
+
+export function setOutline(items) {
+  outlineData = items || [];
+  if (currentView === 'outline') renderView('outline');
+}
+
+export function refreshTree(dir) { tree?.refresh(dir); }
+export function revealInTree(p) { if (currentView !== 'explorer') renderView('explorer'); tree?.reveal(p); }
+export function toggleDir(p) { tree?.toggleDir(p); }
+export function currentTree() { return tree; }
+
+const VIEW_META = {
+  explorer: { title: '资源管理器' },
+  search: { title: '全文搜索' },
+  recent: { title: '最近打开（3 天内）' },
+  bookmarks: { title: '收藏夹' },
+  outline: { title: '大纲' },
+  settings: { title: '设置' },
+};
+
+export function renderView(view) {
+  currentView = view;
+  host.innerHTML = '';
+  actions.innerHTML = '';
+  foot.innerHTML = '';
+  head.textContent = VIEW_META[view]?.title || view;
+  if (tree && view !== 'explorer') { tree.destroy(); tree = null; }
+
+  if (view === 'explorer') return renderExplorer();
+  if (view === 'search') return renderSearch();
+  if (view === 'recent') return renderRecent();
+  if (view === 'bookmarks') return renderBookmarks();
+  if (view === 'outline') return renderOutline();
+  if (view === 'settings') return renderSettings();
+}
+
+/* ---------------------------------------------------------------- explorer */
+function renderExplorer() {
+  const search = el('div', { class: 'side-search' },
+    el('span', { html: icon('search') }),
+    el('input', {
+      placeholder: '按文件名筛选…', spellcheck: 'false',
+      oninput: (e) => tree?.setFilter(e.target.value),
+    }),
+  );
+  const treeHost = el('div');
+  host.append(search, treeHost);
+
+  tree = createTree(treeHost, { root: state.activeRoot, onOpen: (p) => openPath(p) });
+
+  foot.append(
+    el('span', { html: icon('folder'), style: { display: 'grid', placeItems: 'center', color: 'var(--amber)' } }),
+    el('span', { style: { flex: '1', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'left' }, text: state.activeRoot || '未选择目录' }),
+  );
+}
+
+/* ---------------------------------------------------------------- search */
+function renderSearch() {
+  const input = el('input', {
+    placeholder: '在所有文件中搜索内容…', spellcheck: 'false', value: searchState.q,
+    oninput: (e) => { searchState.q = e.target.value; run(); },
+    onkeydown: (e) => { if (e.key === 'Enter') run(true); },
+  });
+  const regexBtn = el('button', {
+    class: `icon-btn${searchState.regex ? ' is-on' : ''}`, title: '正则表达式', html: icon('code'),
+    onclick: (e) => { searchState.regex = !searchState.regex; e.currentTarget.classList.toggle('is-on', searchState.regex); run(true); },
+  });
+  const caseBtn = el('button', {
+    class: `icon-btn${searchState.case ? ' is-on' : ''}`, title: '区分大小写', html: icon('font'),
+    onclick: (e) => { searchState.case = !searchState.case; e.currentTarget.classList.toggle('is-on', searchState.case); run(true); },
+  });
+  const box = el('div', { class: 'side-search' }, el('span', { html: icon('search') }), input, regexBtn, caseBtn);
+  const results = el('div');
+  host.append(box, results);
+
+  const status = el('span', { style: { flex: '1' } });
+  foot.append(el('span', { html: icon('info'), style: { display: 'grid', placeItems: 'center' } }), status);
+
+  const run = debounce(async (force = false) => {
+    const q = searchState.q.trim();
+    if (!q) { results.innerHTML = ''; results.append(emptyState('输入关键词开始搜索', `将在 ${baseName(state.activeRoot || '')} 下的文本文件中逐行匹配`)); status.textContent = ''; return; }
+    if (!state.activeRoot) { results.innerHTML = ''; results.append(emptyState('请先打开文件夹', '点击欢迎页的「打开文件夹」')); return; }
+    results.innerHTML = '';
+    results.append(el('div', { class: 'node-loading', style: { paddingLeft: '14px' } }, el('span', { class: 'spinner' }), el('span', { text: '搜索中…' })));
+    try {
+      const data = await api.grep(state.activeRoot, q, { regex: searchState.regex, case: searchState.case, limit: 200 });
+      searchState.results = data.results;
+      searchState.scanned = data.scanned;
+      results.innerHTML = '';
+      status.textContent = `${data.results.length} 处匹配 · 扫描 ${data.scanned} 个文件`;
+      if (!data.results.length) { results.append(emptyState('没有匹配结果', '试试更短的关键词，或开启正则')); return; }
+      const groups = new Map();
+      for (const r of data.results) {
+        if (!groups.has(r.path)) groups.set(r.path, []);
+        groups.get(r.path).push(r);
+      }
+      for (const [p, hits] of groups) {
+        const k = fileKind(baseName(p), hits[0].ext);
+        const header = el('div', { class: 'side-section', style: { cursor: 'pointer' } },
+          el('span', { style: { display: 'flex', alignItems: 'center', gap: '6px', minWidth: '0' } },
+            el('span', { class: 'node-ico', style: { color: k.color, width: '14px', height: '14px' }, html: icon(k.icon) }),
+            el('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textTransform: 'none', letterSpacing: '0', fontSize: '11.5px', color: 'var(--txt-2)' }, text: baseName(p) }),
+          ),
+          el('span', { class: 'node-badge', text: String(hits.length) }),
+        );
+        header.onclick = () => openPath(p, { line: hits[0].line });
+        results.append(header);
+        for (const h of hits.slice(0, 40)) {
+          results.append(el('div', {
+            class: 'row-item', style: { paddingTop: '4px', paddingBottom: '4px' },
+            onclick: () => openPath(p, { line: h.line, find: q }),
+            oncontextmenu: (e) => { e.preventDefault(); ctxMenu(e.clientX, e.clientY, entryContextMenu(e, { path: p, name: baseName(p) }, { isDir: false })); },
+          },
+            el('span', { class: 'node-meta', style: { minWidth: '34px', textAlign: 'right' }, text: `${h.line}` }),
+            el('div', { class: 'row-main' }, el('div', { class: 'row-snippet', html: highlightMatch(h.text.trim(), h.match) })),
+          ));
+        }
+      }
+    } catch (err) {
+      results.innerHTML = '';
+      results.append(emptyState('搜索失败', err.message));
+      status.textContent = '';
+    }
+  }, 320);
+
+  results.append(emptyState('输入关键词开始搜索', `将在 ${baseName(state.activeRoot || '')} 下的文本文件中逐行匹配`));
+  setTimeout(() => input.focus(), 30);
+}
+
+/* ---------------------------------------------------------------- recent */
+function renderRecent() {
+  state.recents = pruneRecents(state.recents);
+  actions.append(el('button', {
+    class: 'icon-btn', title: '清空最近记录', html: icon('trash'),
+    onclick: async () => {
+      const ok = await confirmDialog('清空最近打开记录？', '不会影响磁盘上的任何文件。', { confirmLabel: '清空', danger: true });
+      if (!ok) return;
+      state.recents = [];
+      persistConfig();
+      renderView('recent');
+      toast('已清空最近记录', { kind: 'success' });
+    },
+  }));
+  if (!state.recents.length) {
+    host.append(emptyState('还没有打开过文件', '从资源管理器或 Ctrl+P 打开一个文件试试'));
+    return;
+  }
+  for (const r of state.recents) {
+    const k = fileKind(r.name, r.ext);
+    host.append(el('div', {
+      class: 'row-item',
+      onclick: () => openPath(r.path),
+      oncontextmenu: (e) => {
+        e.preventDefault();
+        ctxMenu(e.clientX, e.clientY, [
+          { icon: 'eye', text: '打开', run: () => openPath(r.path) },
+          { icon: 'copy', text: '复制路径', run: () => copyPath(r.path) },
+          { icon: 'folder', text: '在资源管理器中显示', run: () => api.reveal(r.path) },
+          '-',
+          {
+            icon: 'close', text: '从列表移除', danger: true, run: () => {
+              state.recents = state.recents.filter((x) => x.path !== r.path);
+              persistConfig();
+              renderView('recent');
+            },
+          },
+        ]);
+      },
+    },
+      el('span', { class: 'node-ico', style: { color: k.color }, html: icon(k.icon) }),
+      el('div', { class: 'row-main' },
+        el('div', { class: 'row-title', text: r.name }),
+        el('div', { class: 'row-sub', text: dirName(r.path) }),
+      ),
+      el('span', { class: 'node-meta', text: fmtAgo(r.at) }),
+    ));
+  }
+  foot.append(el('span', { text: `${state.recents.length} 条记录 · 最近 3 天` }));
+}
+
+/* ---------------------------------------------------------------- bookmarks */
+function renderBookmarks() {
+  const tab = activeTab();
+  actions.append(el('button', {
+    class: 'icon-btn', title: '收藏当前文件', html: icon('plus'),
+    onclick: () => {
+      if (!tab?.path) { toast('当前没有打开的文件', { kind: 'warn' }); return; }
+      bookmarkEntry(tab.path, tab.name);
+      renderView('bookmarks');
+    },
+  }));
+  if (!state.bookmarks.length) {
+    host.append(emptyState('收藏夹是空的', '在文件上右键选择「加入收藏」，或点击此处右上角 +'));
+    return;
+  }
+  for (const b of state.bookmarks) {
+    const k = fileKind(b.name, b.name.split('.').pop());
+    host.append(el('div', {
+      class: 'row-item',
+      onclick: () => openPath(b.path),
+      oncontextmenu: (e) => {
+        e.preventDefault();
+        ctxMenu(e.clientX, e.clientY, [
+          { icon: 'eye', text: '打开', run: () => openPath(b.path) },
+          { icon: 'folder', text: '在资源管理器中显示', run: () => api.reveal(b.path) },
+          '-',
+          { icon: 'close', text: '取消收藏', danger: true, run: () => { bookmarkEntry(b.path, b.name); renderView('bookmarks'); } },
+        ]);
+      },
+    },
+      el('span', { class: 'node-ico', style: { color: 'var(--amber)' }, html: icon('star') }),
+      el('div', { class: 'row-main' },
+        el('div', { class: 'row-title', text: b.name }),
+        el('div', { class: 'row-sub', text: dirName(b.path) }),
+      ),
+      el('span', { class: 'node-ico', style: { color: k.color, width: '14px', height: '14px' }, html: icon(k.icon) }),
+    ));
+  }
+  foot.append(el('span', { text: `${state.bookmarks.length} 个收藏` }));
+}
+
+/* ---------------------------------------------------------------- outline */
+function renderOutline() {
+  const tab = activeTab();
+  actions.append(el('button', { class: 'icon-btn', title: '刷新大纲', html: icon('refresh'), onclick: () => renderView('outline') }));
+  if (!tab) { host.append(emptyState('没有打开的文件', '打开一个 Markdown、代码或 JSON 文件查看结构')); return; }
+  if (!outlineData.length) {
+    host.append(emptyState('该文件没有可提取的结构', 'Markdown 标题、代码符号、JSON 键、表格列会自动出现在这里'));
+    return;
+  }
+  const filterInput = el('input', {
+    placeholder: '筛选大纲…', spellcheck: 'false',
+    oninput: (e) => {
+      const q = e.target.value.toLowerCase();
+      host.querySelectorAll('.outline-item').forEach((n) => {
+        n.style.display = n.dataset.text.includes(q) ? '' : 'none';
+      });
+    },
+  });
+  host.append(el('div', { class: 'side-search' }, el('span', { html: icon('search') }), filterInput));
+  for (const o of outlineData) {
+    const kindCls = o.kind?.startsWith('h') ? `ol-${o.kind}` : o.kind === 'fn' ? 'ol-fn' : 'ol-key';
+    const badge = o.kind?.startsWith('h') ? `H${o.kind[1]}` : o.kind === 'fn' ? 'ƒ' : o.kind === 'key' ? '⌗' : '·';
+    const item = el('div', {
+      class: `outline-item ${kindCls}`,
+      style: { paddingLeft: `${12 + (o.level ? (o.level - 1) * 11 : 0)}px` },
+      dataset: { text: o.text.toLowerCase() },
+      title: o.text,
+      onclick: () => {
+        const handle = window.__peekHandle?.();
+        if (o.id && handle?.scrollToId) handle.scrollToId(o.id);
+        else if (o.id) document.getElementById(o.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        else if (o.line && handle?.scrollToLine) handle.scrollToLine(o.line);
+        else if (o.page && handle?.goTo) handle.goTo(o.page);
+        else if (o.slide) document.querySelectorAll('.slide-card')[o.slide - 1]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        else if (o.cell !== undefined) document.querySelectorAll('.nb-cell')[o.cell]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        host.querySelectorAll('.outline-item').forEach((n) => n.classList.remove('is-active'));
+        item.classList.add('is-active');
+      },
+    },
+      el('span', { class: 'ol-kind', text: badge }),
+      el('span', { class: 'ol-text', text: o.text }),
+      o.line ? el('span', { class: 'node-meta', text: String(o.line) }) : null,
+    );
+    host.append(item);
+  }
+  foot.append(el('span', { text: `${outlineData.length} 个条目 · ${tab.name}` }));
+}
+
+/* ---------------------------------------------------------------- settings */
+function renderSettings() {
+  const wrap = el('div', { class: 'settings' });
+  host.append(wrap);
+
+  const group = (title) => {
+    const g = el('div', { class: 'set-group' }, el('h4', { text: title }));
+    wrap.append(g);
+    return g;
+  };
+  const row = (g, label, hint, control) => {
+    g.append(el('div', { class: 'set-row' },
+      el('div', { class: 'set-label' }, el('b', { text: label }), hint ? el('span', { text: hint }) : null),
+      control,
+    ));
+  };
+  const toggle = (value, onChange) => {
+    const input = el('input', { type: 'checkbox', ...(value ? { checked: true } : {}) });
+    input.onchange = () => onChange(input.checked);
+    return el('label', { class: 'switch' }, input, el('i'));
+  };
+
+  const g1 = group('外观');
+  const themeSel = el('select', { class: 'field' },
+    el('option', { value: 'dark', text: '深色' }),
+    el('option', { value: 'light', text: '浅色' }),
+  );
+  themeSel.value = state.settings.theme;
+  themeSel.onchange = () => window.__peekSetSetting?.({ theme: themeSel.value });
+  row(g1, '主题', '深色更适合长时间阅读代码', themeSel);
+
+  const g2 = group('编辑');
+  row(g2, '自动换行', '源码与代码预览', toggle(state.settings.wordWrap, (v) => window.__peekSetSetting?.({ wordWrap: v })));
+  const tabSel = el('select', { class: 'field' }, ...[2, 4, 8].map((n) => el('option', { value: String(n), text: `${n} 空格` })));
+  tabSel.value = String(state.settings.tabSize);
+  tabSel.onchange = () => window.__peekSetSetting?.({ tabSize: Number(tabSel.value) });
+  row(g2, '缩进宽度', 'Tab 键插入的空格数', tabSel);
+  row(g2, '显示隐藏文件', '以 . 或 $ 开头的项目', toggle(state.settings.showHidden, (v) => { setSettings({ showHidden: v }); tree?.refresh(); }));
+
+  const g4 = group('快捷键');
+  const KEYS = [
+    ['快速打开文件', 'Ctrl P'], ['从磁盘打开文件', 'Ctrl O'], ['命令面板', 'Ctrl Shift P'], ['全文搜索', 'Ctrl Shift F'],
+    ['保存文件', 'Ctrl S'], ['关闭标签', 'Ctrl W'], ['切换预览 / 源码', 'Ctrl Shift V'],
+    ['分屏编辑', 'Ctrl Shift D'], ['查找替换', 'Ctrl H'], ['资源管理器', 'Ctrl Shift E'],
+    ['大纲', 'Ctrl Shift O'], ['切换主题', 'Ctrl Shift L'], ['刷新文件', 'Ctrl R'],
+    ['重命名', 'F2'], ['删除', 'Del'], ['复制路径', 'Ctrl Shift C'],
+  ];
+  const kl = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } });
+  KEYS.forEach(([label, keys]) => {
+    kl.append(el('div', { class: 'shortcut-row' },
+      el('span', { text: label }),
+      el('span', { class: 'keys' }, keys.split(' ').map((k) => el('kbd', { text: k }))),
+    ));
+  });
+  g4.append(kl);
+
+  const g5 = group('关于');
+  g5.append(el('div', { class: 'form-hint', style: { lineHeight: '1.8' }, html:
+    `<b style="color:var(--txt-2)">FileMeow 1.0.0</b><br>独立文件预览与轻量编辑器，按 Ctrl+O 从磁盘直接打开文件。<br>
+     支持 Markdown / 代码 / JSON / CSV / Excel / PDF / Word / PPT / 压缩包 / Notebook。<br>
+     所有数据仅在本机处理，服务绑定 127.0.0.1，不会上传任何文件内容。` }));
+
+  foot.append(el('span', { text: '设置会自动保存到本机' }));
+}

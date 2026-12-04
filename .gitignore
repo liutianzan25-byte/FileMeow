@@ -1,0 +1,12 @@
+node_modules/
+public/vendor/
+office/
+electron/office-hosts.cjs
+artifacts/
+dist/
+installer-out/
+userdata/
+*.log
+*.bak
+.DS_Store
+Thumbs.db

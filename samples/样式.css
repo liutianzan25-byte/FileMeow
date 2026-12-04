@@ -1,0 +1,26 @@
+:root {
+  --accent: #38d9c0;
+  --bg: #101317;
+  --surface: #161a1f;
+  --line: #2a313a;
+  --radius: 8px;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  transition: transform .18s cubic-bezier(.22, .68, .32, 1);
+}
+
+.card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+
+.card__title {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -.2px;
+}

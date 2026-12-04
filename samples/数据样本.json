@@ -1,0 +1,63 @@
+{
+  "project": "FileMeow",
+  "version": "1.0.0",
+  "private": true,
+  "bind": {
+    "host": "127.0.0.1",
+    "port": 4799,
+    "autoIncrement": true
+  },
+  "renderers": [
+    {
+      "kind": "markdown",
+      "ext": [
+        "md",
+        "markdown"
+      ],
+      "editable": true
+    },
+    {
+      "kind": "json",
+      "ext": [
+        "json",
+        "jsonc"
+      ],
+      "editable": true
+    },
+    {
+      "kind": "csv",
+      "ext": [
+        "csv",
+        "tsv"
+      ],
+      "editable": true
+    },
+    {
+      "kind": "pdf",
+      "ext": [
+        "pdf"
+      ],
+      "editable": false
+    },
+    {
+      "kind": "image",
+      "ext": [
+        "png",
+        "jpg",
+        "svg",
+        "webp"
+      ],
+      "editable": false
+    }
+  ],
+  "limits": {
+    "maxTextBytes": 4194304,
+    "maxRawBytes": 268435456,
+    "grepBudgetMs": 6000
+  },
+  "stats": {
+    "files": 1284,
+    "bytes": 91827364,
+    "updatedAt": "2026-12-03T09:20:00+08:00"
+  }
+}
