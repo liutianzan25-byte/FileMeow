@@ -1271,6 +1271,18 @@ function compareVersions(a, b) {
   return 0;
 }
 
+// Never keep the setup inside the install directory: the portable launcher
+// points TEMP at <install>\temp, and the setup deletes that whole directory
+// while it runs from there. %LOCALAPPDATA%\FileMeow\updates is outside the app
+// and survives upgrades. FILEMEOW_UPDATE_DIR is a test hook.
+function updateFolder() {
+  if (process.env.FILEMEOW_UPDATE_DIR) return process.env.FILEMEOW_UPDATE_DIR;
+  const base = process.platform === 'win32' && process.env.LOCALAPPDATA
+    ? process.env.LOCALAPPDATA
+    : app.getPath('appData');
+  return path.join(base, 'FileMeow', 'updates');
+}
+
 async function fetchLatestRelease() {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
@@ -1341,7 +1353,7 @@ ipcMain.handle('peek:update-download', async (event) => {
   if (downloadedUpdate && downloadedUpdate.version === info.latest && fs.existsSync(downloadedUpdate.path)) {
     return { ok: true, ...downloadedUpdate };
   }
-  const folder = path.join(app.getPath('temp'), 'FileMeow-updates');
+  const folder = updateFolder();
   try {
     await fsp.mkdir(folder, { recursive: true });
   } catch (err) {
@@ -1350,6 +1362,14 @@ ipcMain.handle('peek:update-download', async (event) => {
   const name = path.basename(info.asset.name).replace(/[^\w.-]+/g, '_');
   const target = path.join(folder, name);
   const partial = `${target}.part`;
+  // an older version's installer is dead weight once a newer one is downloading
+  try {
+    for (const entry of fs.readdirSync(folder)) {
+      if (/\.(exe|part)$/i.test(entry) && entry !== name && entry !== path.basename(partial)) {
+        fs.rmSync(path.join(folder, entry), { force: true });
+      }
+    }
+  } catch { /* ignore */ }
   const sender = event.sender;
   const sendProgress = (received, total) => {
     if (!sender || sender.isDestroyed()) return;
@@ -1426,7 +1446,7 @@ ipcMain.handle('peek:update-download', async (event) => {
 
 ipcMain.handle('peek:update-install', async () => {
   // only the file this process downloaded and verified may be launched
-  const folder = path.resolve(app.getPath('temp'), 'FileMeow-updates');
+  const folder = path.resolve(updateFolder());
   const update = downloadedUpdate;
   if (!update || !fs.existsSync(update.path) || path.dirname(path.resolve(update.path)) !== folder) {
     return { ok: false, message: '请先下载新版本安装包。' };
