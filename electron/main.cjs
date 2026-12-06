@@ -1467,9 +1467,16 @@ app.on('will-quit', () => {
   pendingInstaller = '';
   clearTimeout(pendingInstallerTimer);
   try {
-    // IExpress shows the same install dialog as a manual double-click; it also
-    // closes any leftover FileMeow process, so starting it while we exit is safe
-    spawn('cmd.exe', ['/c', 'start', '', installer], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    // The installed launcher points TEMP at <install>\temp. The IExpress setup
+    // extracts itself into TEMP and then deletes the install directory, so it
+    // would try to delete its own running files. Give the child a TEMP outside
+    // the app; the setup then runs exactly like a manual double-click.
+    const setupTemp = path.join(updateFolder(), 'setup-temp');
+    try { fs.mkdirSync(setupTemp, { recursive: true }); } catch { /* ignore */ }
+    const env = { ...process.env, TEMP: setupTemp, TMP: setupTemp };
+    spawn('cmd.exe', ['/c', 'start', '', installer], {
+      detached: true, stdio: 'ignore', windowsHide: true, env,
+    }).unref();
   } catch (err) {
     console.error('[peek] could not start installer', err);
   }
