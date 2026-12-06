@@ -1,9 +1,9 @@
-import { el, esc, baseName, dirName, fmtBytes, debounce, highlightMatch } from './util.js';
+import { el, baseName, dirName, fmtBytes, debounce, highlightMatch } from './util.js';
 import { icon, fileKind } from './icons.js';
 import { api } from './api.js';
 import { state } from './state.js';
-import { ctxMenu, toast, emptyState } from './ui.js';
-import { entryContextMenu, openPath, moveEntry } from './ops.js';
+import { ctxMenu, emptyState } from './ui.js';
+import { entryContextMenu, moveEntry } from './ops.js';
 
 export function createTree(host, { root, onOpen }) {
   const expanded = new Set();

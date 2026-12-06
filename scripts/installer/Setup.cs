@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -12,7 +12,7 @@ using Microsoft.Win32;
 internal static class FileMeowSetup
 {
     private const string AppName = "FileMeow";
-    private const string DisplayVersion = "1.0.0";
+    private const string DisplayVersion = "1.1.0";
     private const string Publisher = "FileMeow";
     private const string ProgId = "FileMeow.Document";
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\FileMeow";
@@ -107,6 +107,34 @@ internal static class FileMeowSetup
         Log("closing apps");
         CloseRunningApps();
 
+        // An upgrade must not throw the user's settings, favorites, recents and
+        // window state away with the old binaries: the launcher keeps them in
+        // <install>\userdata, so move that folder aside while the install
+        // directory is rebuilt and put it back afterwards.
+        string userData = Path.Combine(InstallDir, "userdata");
+        string savedUserData = InstallDir + ".userdata-save";
+        bool userDataSaved = false;
+        if (Directory.Exists(savedUserData) && !Directory.Exists(userData))
+        {
+            // a previous install was interrupted after the move: recover it
+            try { Directory.Move(savedUserData, userData); Log("recovered leftover userdata"); }
+            catch (Exception ex) { Log("userdata recover failed: " + ex.Message); }
+        }
+        if (Directory.Exists(userData))
+        {
+            try
+            {
+                if (Directory.Exists(savedUserData)) Directory.Delete(savedUserData, true);
+                Log("preserving userdata -> " + savedUserData);
+                Directory.Move(userData, savedUserData);
+                userDataSaved = true;
+            }
+            catch (Exception ex)
+            {
+                Log("userdata preserve failed: " + ex.Message);
+            }
+        }
+
         // fresh install
         Log("cleaning install dir " + InstallDir);
         for (int attempt = 0; attempt < 8; attempt++)
@@ -130,6 +158,20 @@ internal static class FileMeowSetup
 
         if (!File.Exists(Path.Combine(InstallDir, "FileMeowApp.exe")))
             throw new InvalidDataException("安装包内容不完整：未找到 FileMeowApp.exe。");
+
+        if (userDataSaved && Directory.Exists(savedUserData))
+        {
+            try
+            {
+                if (Directory.Exists(userData)) Directory.Delete(userData, true);
+                Directory.Move(savedUserData, userData);
+                Log("userdata restored");
+            }
+            catch (Exception ex)
+            {
+                Log("userdata restore failed: " + ex.Message);
+            }
+        }
 
         string self = Process.GetCurrentProcess().MainModule.FileName;
         Log("copy uninstaller from " + self);

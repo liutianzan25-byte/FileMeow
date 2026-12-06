@@ -1,5 +1,0 @@
-[
-  { "name": "x00-reset", "js": "localStorage.clear(); return 1;", "shot": false },
-  { "name": "x01-reload", "js": "location.reload(); return 1;", "reload": true, "shot": false },
-  { "name": "x02-welcome", "js": "const sleep=(ms)=>new Promise(r=>setTimeout(r,ms)); await sleep(500); for(let i=0;i<6 && document.querySelector('.tab');i++){ const b=document.querySelector('.tab.is-active .tab-close')||document.querySelector('.tab-close'); b&&b.click(); await sleep(260); const m=document.querySelector('.modal'); if(m){ const no=[...m.querySelectorAll('button')].find(x=>/不保存/.test(x.textContent)); if(no){ no.click(); await sleep(280); } } } await sleep(3800); return { tabs: document.querySelectorAll('.tab').length, welcomeVisible: document.getElementById('welcome').classList.contains('is-visible'), buttons: [...document.querySelectorAll('.welcome-actions .btn')].map(b=>b.textContent.replace(/\\s+/g,' ').trim()), kbdBadges: [...document.querySelectorAll('.welcome-actions .btn kbd')].length, toasts: document.querySelectorAll('.toast').length };", "settle": 500, "shot": true }
-]

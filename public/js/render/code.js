@@ -1,8 +1,7 @@
 import { el, esc, fmtBytes, clamp } from '../util.js';
-import { icon } from '../icons.js';
+import { icon, fileKind } from '../icons.js';
 import { highlight, ensureLang, escapeHtml } from '../hl.js';
 import { toast } from '../ui.js';
-import { fileKind } from '../icons.js';
 
 const CHUNK = 2500;
 

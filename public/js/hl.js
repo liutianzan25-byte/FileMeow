@@ -38,16 +38,6 @@ export async function ensureLang(lang) {
   return p;
 }
 
-export function highlightSync(code, lang) {
-  const key = lang ? (ALIAS[lang.toLowerCase()] || lang.toLowerCase()) : null;
-  try {
-    if (key && hljs.getLanguage(key)) return hljs.highlight(code, { language: key, ignoreIllegals: true }).value;
-    return hljs.highlightAuto(code, hljs.listLanguages().slice(0, 12)).value;
-  } catch {
-    return null;
-  }
-}
-
 export async function highlight(code, lang) {
   const key = await ensureLang(lang);
   try {

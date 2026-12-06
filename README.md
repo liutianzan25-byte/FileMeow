@@ -106,11 +106,12 @@ FileMeow 试着把软件从「**功能中心**」转向「**内容中心**」：
 
 ### Windows 安装版
 
-从 [Releases](https://github.com/liutianzan25-byte/FileMeow/releases/latest) 下载 `FileMeow-1.0.0.exe`，双击安装到当前用户目录：
+从 [Releases](https://github.com/liutianzan25-byte/FileMeow/releases/latest) 下载 `FileMeow-1.1.0.exe`，双击安装到当前用户目录：
 
 - 安装位置：`%LOCALAPPDATA%\Programs\FileMeow`
 - 创建开始菜单快捷方式、写入「已安装的应用」、注册受支持格式的「打开方式」
 - 卸载：Windows 设置 → 应用 → FileMeow，或安装目录中的 `Uninstall.exe --uninstall`
+- 更新：设置 → 更新 → 检查更新。程序会读取本仓库的最新 Release，发现新版本就下载安装包并启动安装程序（未保存的文档会先提示保存；升级会保留设置、收藏与最近记录）
 
 ### 从源码运行（开发）
 
@@ -128,7 +129,7 @@ npm run desktop      # Electron 桌面窗口
 
 ```powershell
 npm run dist         # 生成便携版 dist/FileMeow/
-npm run installer    # 生成安装包 installer-out/FileMeow-1.0.0.exe（Windows + .NET csc + Python 3）
+npm run installer    # 生成安装包 installer-out/FileMeow-1.1.0.exe（Windows + .NET csc + Python 3）
 ```
 
 ## 项目结构
@@ -208,7 +209,7 @@ npm start            # browser mode on http://127.0.0.1:4799
 
 The prebuilt Office runtime (`office/` + `electron/office-hosts.cjs`, Apache-2.0 GenOffice/OpenDesk) is distributed as `FileMeow-office-runtime.zip` on the Releases page because of its size. Extract it at the repository root to enable Word / Excel / PowerPoint editing; all other formats work without it.
 
-End users can simply download `FileMeow-1.0.0.exe` from the latest Release (Windows, per-user install).
+End users can simply download `FileMeow-1.1.0.exe` from the latest Release (Windows, per-user install). Installed builds can update themselves from Settings → 更新 → 检查更新.
 
 ## Why FileMeow?
 

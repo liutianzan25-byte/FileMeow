@@ -25,10 +25,21 @@ contextBridge.exposeInMainWorld('peekDesktop', {
   officeRoot: (process.argv.find((arg) => arg.startsWith('--peek-office-root=')) || '').slice('--peek-office-root='.length),
   officeRuntime: OFFICE_RUNTIME,
   versions: { electron: process.versions.electron, chrome: process.versions.chrome },
+  // Package version passed by the main process; the settings page shows it
+  // without an extra round-trip (and keeps working while offline).
+  appVersion: (process.argv.find((arg) => arg.startsWith('--peek-app-version=')) || '').slice('--peek-app-version='.length),
+  // Settings → 更新. The main process owns the GitHub request, the download and
+  // the installer launch; the renderer only asks and reports state.
+  updateCheck: () => ipcRenderer.invoke('peek:update-check'),
+  updateDownload: () => ipcRenderer.invoke('peek:update-download'),
+  updateInstall: () => ipcRenderer.invoke('peek:update-install'),
+  onUpdateProgress: (fn) => ipcRenderer.on('peek:update-progress', (_e, info) => fn(info)),
   win: (action) => ipcRenderer.invoke('peek:win', action),
   pickFolder: () => ipcRenderer.invoke('peek:pick-folder'),
   pickFile: () => ipcRenderer.invoke('peek:pick-file'),
   takeOpenFile: () => ipcRenderer.invoke('peek:take-open-file'),
+  // Run a .bat/.cmd with the OS shell (Explorer double-click semantics).
+  runFile: (p) => ipcRenderer.invoke('peek:run-file', p),
   // Tear a tab out into its own window; `point` is the screen position the tab
   // was dropped at (used to grow the new window out of the dragged tab).
   detachTab: (payload) => ipcRenderer.invoke('peek:detach-tab', payload),

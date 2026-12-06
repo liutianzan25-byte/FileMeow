@@ -2,7 +2,7 @@ import { marked } from '../../vendor/marked.esm.js';
 import DOMPurify from '../../vendor/purify.es.mjs';
 import { el, esc } from '../util.js';
 import { icon } from '../icons.js';
-import { highlight, ensureLang, escapeHtml } from '../hl.js';
+import { highlight, escapeHtml } from '../hl.js';
 import { toast } from '../ui.js';
 
 marked.use({ gfm: true, breaks: false, pedantic: false });

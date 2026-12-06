@@ -9,6 +9,11 @@ import iconv from 'iconv-lite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+// single source of truth for the version shown in the UI and the update check
+const APP_VERSION = (() => {
+  try { return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version || ''; }
+  catch { return ''; }
+})();
 const CONFIG_DIR = path.join(os.homedir(), '.qoder-file-meow');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
 // Keep favorites / recents / settings across the FileMeow → FileMeow rename.
@@ -350,7 +355,7 @@ async function handleApi(req, res, url) {
       cwd: process.cwd(),
       hostname: os.hostname(),
       config: cfg,
-      version: '1.0.0',
+      version: APP_VERSION,
     });
   }
 
@@ -471,35 +476,6 @@ async function handleApi(req, res, url) {
     const after = await fsp.stat(target);
     broadcast({ type: 'saved', path: target, at: Date.now() });
     return sendJson(res, 200, { mtime: after.mtimeMs, size: after.size, path: target });
-  }
-
-  if (route === '/api/save-binary' && req.method === 'POST') {
-    const body = await readBody(req);
-    const target = safePath(body.path);
-    const st = await fsp.stat(target).catch(() => null);
-    if (st && body.baseMtime && Math.abs(st.mtimeMs - body.baseMtime) > 1500 && !body.force) {
-      return sendJson(res, 409, { error: '文件已在外部被修改', mtime: st.mtimeMs, size: st.size });
-    }
-    const buf = Buffer.from(String(body.base64 || ''), 'base64');
-    const tmp = `${target}.peek-${process.pid}.tmp`;
-    await fsp.writeFile(tmp, buf);
-    await fsp.rename(tmp, target);
-    const after = await fsp.stat(target);
-    broadcast({ type: 'saved', path: target, at: Date.now() });
-    return sendJson(res, 200, { mtime: after.mtimeMs, size: after.size, path: target });
-  }
-
-  if (route === '/api/create' && req.method === 'POST') {
-    const body = await readBody(req);
-    const target = safePath(body.path);
-    if (fs.existsSync(target)) throw Object.assign(new Error('同名文件已存在'), { status: 409 });
-    if (body.type === 'dir') await fsp.mkdir(target, { recursive: true });
-    else {
-      await fsp.mkdir(path.dirname(target), { recursive: true });
-      await fsp.writeFile(target, body.content ?? '', 'utf8');
-    }
-    broadcast({ type: 'change', path: path.dirname(target), at: Date.now() });
-    return sendJson(res, 200, { path: target });
   }
 
   if (route === '/api/rename' && req.method === 'POST') {

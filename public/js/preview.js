@@ -1,7 +1,7 @@
-import { el, esc, fmtBytes, dirName, joinPath, debounce } from './util.js';
-import { icon, fileKind } from './icons.js';
+import { el, dirName, joinPath } from './util.js';
+import { fileKind } from './icons.js';
 import { api } from './api.js';
-import { state, activeTab, updateTab, touchTab } from './state.js';
+import { state, touchTab } from './state.js';
 import { toast, errorBlock, spinnerBlock } from './ui.js';
 import * as editor from './editor.js';
 

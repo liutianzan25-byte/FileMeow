@@ -103,6 +103,249 @@
     }, 80);
   }
 
+  /* ==================================================== conditional formatting
+     Univer imports cells/styles/tables from the workbook but not the
+     <conditionalFormatting> blocks, so data bars and highlighted cells vanished
+     while Excel showed them. The shell parses the file (render/cf.js) and calls
+     __fpApplyCF(payload); the rules are added straight to Univer's conditional
+     formatting rule model (not through the command service, so opening a file
+     never pollutes the undo stack or marks the tab dirty). */
+  let cfPayload = null;
+  let cfApplied = false;
+  let cfTimer = 0;
+
+  function findUniverApi() {
+    const roots = [document.getElementById('root'), document.querySelector('.app-shell'), document.body];
+    for (const root of roots) {
+      if (!root) continue;
+      const key = Object.keys(root).find((k) => k.startsWith('__reactContainer') || k.startsWith('__reactFiber'));
+      if (!key || !root[key]) continue;
+      let found = null;
+      const seen = new Set();
+      const walk = (fiber, depth) => {
+        if (!fiber || typeof fiber !== 'object' || seen.has(fiber) || depth > 60 || found) return;
+        seen.add(fiber);
+        let hook = fiber.memoizedState;
+        let hi = 0;
+        while (hook && typeof hook === 'object' && hi < 200) {
+          const state = hook.memoizedState;
+          if (state && typeof state === 'object' && state.current && state.current.univerAPI) { found = state.current.univerAPI; return; }
+          hook = hook.next;
+          hi++;
+        }
+        walk(fiber.child, depth + 1);
+        walk(fiber.sibling, depth + 1);
+      };
+      walk(root[key], 0);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function cfvoValue(v) {
+    const value = v && v.value !== null && v.value !== undefined && v.value !== '' ? Number(v.value) : null;
+    switch (v && v.type) {
+      case 'min': return { type: 'min' };
+      case 'max': return { type: 'max' };
+      case 'percent': return { type: 'percent', value: value ?? 0 };
+      case 'percentile': return { type: 'percentile', value: value ?? 0 };
+      case 'formula': return { type: 'formula', value: String(v.value ?? '') };
+      default: return { type: 'num', value: value ?? 0 };
+    }
+  }
+
+  function applyDxfStyle(builder, dxf) {
+    if (!dxf || typeof builder.setBackground !== 'function') return builder;
+    try {
+      if (dxf.fill) builder.setBackground(dxf.fill);
+      if (dxf.font?.color) builder.setFontColor(dxf.font.color);
+      if (dxf.font?.bold) builder.setBold(true);
+      if (dxf.font?.italic) builder.setItalic(true);
+      if (dxf.font?.underline) builder.setUnderline(true);
+      if (dxf.font?.strike) builder.setStrikethrough(true);
+    } catch { /* the rule type has no text style (data bar / colour scale) */ }
+    return builder;
+  }
+
+  function buildCfRule(ws, rule) {
+    const factory = ws.newConditionalFormattingRule();
+    const values = (rule.formulas || []).map(Number);
+    let chain = null;
+    switch (rule.type) {
+      case 'dataBar':
+        chain = factory.setDataBar({
+          min: cfvoValue(rule.dataBar?.cfvo?.[0]),
+          max: cfvoValue(rule.dataBar?.cfvo?.[1]),
+          positiveColor: rule.dataBar?.color || '#638EC6',
+          isGradient: rule.dataBar?.gradient !== false,
+          isShowValue: rule.dataBar?.showValue !== false,
+        });
+        break;
+      case 'colorScale': {
+        const thresholds = rule.colorScale?.cfvo || [];
+        const colors = rule.colorScale?.colors || [];
+        const config = thresholds.map((v, i) => ({
+          index: i === 0 ? 0 : i === thresholds.length - 1 ? 100 : 50,
+          color: colors[i] || '#FFFFFF',
+          value: cfvoValue(v),
+        }));
+        chain = config.length >= 2 ? factory.setColorScale(config) : null;
+        break;
+      }
+      case 'top10':
+        chain = factory.setRank({ value: rule.rank || 10, isBottom: !!rule.bottom, isPercent: !!rule.percent });
+        break;
+      case 'duplicateValues': chain = factory.setDuplicateValues(); break;
+      case 'uniqueValues': chain = factory.setUniqueValues(); break;
+      case 'containsBlanks': chain = factory.whenCellEmpty(); break;
+      case 'notContainsBlanks': chain = factory.whenCellNotEmpty(); break;
+      case 'containsText': chain = factory.whenTextContains(rule.text || ''); break;
+      case 'notContainsText': chain = factory.whenTextDoesNotContain(rule.text || ''); break;
+      case 'beginsWith': chain = factory.whenTextStartsWith(rule.text || ''); break;
+      case 'endsWith': chain = factory.whenTextEndsWith(rule.text || ''); break;
+      case 'cellIs':
+        switch (rule.operator) {
+          case 'greaterThan': chain = factory.whenNumberGreaterThan(values[0]); break;
+          case 'greaterThanOrEqual': chain = factory.whenNumberGreaterThanOrEqualTo(values[0]); break;
+          case 'lessThan': chain = factory.whenNumberLessThan(values[0]); break;
+          case 'lessThanOrEqual': chain = factory.whenNumberLessThanOrEqualTo(values[0]); break;
+          case 'equal': chain = factory.whenNumberEqualTo(values[0]); break;
+          case 'notEqual': chain = factory.whenNumberNotEqualTo(values[0]); break;
+          case 'between': chain = factory.whenNumberBetween(values[0], values[1]); break;
+          case 'notBetween': chain = factory.whenNumberNotBetween(values[0], values[1]); break;
+          default: chain = null;
+        }
+        break;
+      case 'expression':
+        chain = rule.formula ? factory.whenFormulaSatisfied(String(rule.formula).replace(/^=/, '')) : null;
+        break;
+      default:
+        chain = null; // icon sets / time periods are not mapped
+    }
+    if (!chain) return null;
+    applyDxfStyle(chain, rule.dxf);
+    chain.setRanges(rule.ranges);
+    return chain.build();
+  }
+
+  /** Show the sheet Excel had active when the file was saved. The editor may
+      restore its own last sheet after we apply the rules, so retry briefly. */
+  function activateSavedSheet(wb, name, attempt = 0) {
+    if (!name || attempt > 6) return;
+    let current = '';
+    try { current = wb.getActiveSheet?.()?.getSheetName?.() || ''; } catch { current = ''; }
+    if (current === name) return;
+    try {
+      const target = wb.getSheetByName(name);
+      if (target) {
+        if (typeof wb.setActiveSheet === 'function') wb.setActiveSheet(target);
+        else target.activate?.();
+      }
+    } catch { /* sheet not ready yet */ }
+    setTimeout(() => activateSavedSheet(wb, name, attempt + 1), 400 + attempt * 200);
+  }
+
+  function applyConditionalFormatting() {
+    if (!cfPayload || cfApplied) return;
+    const api = findUniverApi();
+    if (!api) return;
+    const wb = api.getActiveWorkbook?.();
+    if (!wb) return;
+    const sheetList = wb.getSheets?.() || [];
+    if (!sheetList.length) return;
+    const first = cfPayload.sheets[0]?.name;
+    if (first && !wb.getSheetByName(first)) return;
+    let added = 0;
+    for (const sheet of cfPayload.sheets) {
+      const ws = wb.getSheetByName(sheet.name);
+      if (!ws) continue;
+      let existing = [];
+      try { existing = ws.getConditionalFormattingRules?.() || []; } catch { existing = []; }
+      if (existing.length) continue; // don't double up on re-injection
+      const model = typeof ws._getConditionalFormattingRuleModel === 'function' ? ws._getConditionalFormattingRuleModel() : null;
+      const unitId = wb.getId?.() || wb.getUnitId?.();
+      for (const rule of sheet.rules) {
+        let built = null;
+        try { built = buildCfRule(ws, rule); } catch (err) { console.warn('[filemeow] conditional format skipped', rule.type, err); }
+        if (!built) continue;
+        try {
+          if (model && unitId && typeof model.addRule === 'function') model.addRule(unitId, ws.getSheetId(), built);
+          else ws.addConditionalFormattingRule(built);
+          added++;
+        } catch (err) {
+          console.warn('[filemeow] conditional format failed', rule.type, err);
+        }
+      }
+      try { ws.refreshCanvas?.(); } catch { /* older renderer */ }
+    }
+    if (first && !cfPayload.sheets.length) cfApplied = true;
+    if (added > 0 || cfPayload.sheets.length === 0) {
+      cfApplied = true;
+      activateSavedSheet(wb, cfPayload.activeSheet, 0);
+    }
+  }
+
+  window.__fpApplyCF = (payload) => {
+    if (!payload || (!payload.sheets?.length && !payload.activeSheet)) return false;
+    cfPayload = payload;
+    cfApplied = false;
+    clearInterval(cfTimer);
+    let ticks = 0;
+    cfTimer = setInterval(() => {
+      ticks++;
+      applyConditionalFormatting();
+      if (cfApplied || ticks > 120) clearInterval(cfTimer);
+    }, 250);
+    setTimeout(() => { applyConditionalFormatting(); }, 400);
+    setTimeout(() => { applyConditionalFormatting(); }, 1500);
+    return true;
+  };
+
+  /* Unsaved-dot support: the main process compares this signature with the last
+     state the editor reported as saved, so undoing an edit back to the saved
+     workbook clears the amber dot (the editor's own journal counter is sticky).
+     Conditional-formatting resources are excluded: FileMeow injects them at load
+     and they must not look like a user edit. */
+  function hashString(text) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) {
+      h ^= text.charCodeAt(i);
+      h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
+    }
+    return text.length.toString(36) + ':' + h.toString(36);
+  }
+
+  let sheetRevision = 0;
+  let revisionHooked = false;
+  function hookRevision() {
+    if (revisionHooked) return;
+    const api = findUniverApi();
+    if (!api || typeof api.onCommandExecuted !== 'function') return;
+    revisionHooked = true;
+    try { api.onCommandExecuted(() => { sheetRevision++; }); } catch { revisionHooked = false; }
+  }
+
+  window.__fpRev = () => {
+    hookRevision();
+    return sheetRevision;
+  };
+
+  window.__fpDocHash = () => {
+    hookRevision();
+    const api = findUniverApi();
+    const wb = api?.getActiveWorkbook?.();
+    if (!wb?.getSnapshot) return null;
+    try {
+      const snapshot = wb.getSnapshot();
+      if (Array.isArray(snapshot?.resources)) {
+        const filtered = snapshot.resources.filter((resource) => !/CONDITIONAL_FORMATTING/i.test(String(resource?.name || '')));
+        return hashString(JSON.stringify({ ...snapshot, resources: filtered }));
+      }
+      return hashString(JSON.stringify(snapshot));
+    } catch { return null; }
+  };
+
+
   function buildBar() {
     if (document.getElementById('fp-office-bar')) return true;
     if (!document.querySelector('.ribbon')) return false;

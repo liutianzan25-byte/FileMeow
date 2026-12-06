@@ -68,23 +68,9 @@ export function debounce(fn, ms = 200) {
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
 }
 
-export function throttle(fn, ms = 80) {
-  let last = 0;
-  let timer = null;
-  return (...a) => {
-    const now = Date.now();
-    if (now - last >= ms) { last = now; fn(...a); }
-    else {
-      clearTimeout(timer);
-      timer = setTimeout(() => { last = Date.now(); fn(...a); }, ms - (now - last));
-    }
-  };
-}
-
 /* path helpers — the backend always speaks native separators */
 export const normPath = (p) => String(p ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 export const samePath = (a, b) => !!a && !!b && normPath(a) === normPath(b);
-export const toNative = (p, sep) => (sep === '\\' ? String(p).replace(/\//g, '\\') : String(p).replace(/\\/g, '/'));
 export const baseName = (p) => String(p).replace(/[\\/]+$/, '').split(/[\\/]/).pop() || String(p);
 export const dirName = (p) => {
   const s = String(p).replace(/[\\/]+$/, '');
@@ -133,15 +119,6 @@ export async function copyText(text) {
   }
 }
 
-export function downloadBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const a = el('a', { href: url, download: filename });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-}
-
 export function highlightMatch(text, query) {
   if (!query) return esc(text);
   const idx = String(text).toLowerCase().indexOf(query.toLowerCase());
@@ -157,28 +134,5 @@ export function loadScript(src) {
     s.onload = resolve;
     s.onerror = () => reject(new Error(`加载失败 ${src}`));
     document.head.append(s);
-  });
-}
-
-export function loadCss(href, id) {
-  if (id && document.getElementById(id)) { document.getElementById(id).href = href; return; }
-  document.head.append(el('link', { rel: 'stylesheet', href, ...(id ? { id } : {}) }));
-}
-
-export function readAsArrayBuffer(file) {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-    r.readAsArrayBuffer(file);
-  });
-}
-
-export function readAsText(file) {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-    r.readAsText(file);
   });
 }

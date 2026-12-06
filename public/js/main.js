@@ -1,5 +1,5 @@
 import { $, $$, el, esc, baseName, dirName, joinPath, pathParts, fmtBytes, fmtTime, clamp, debounce, samePath, countWords } from './util.js';
-import { icon, hydrateIcons, fileKind, isTextFile } from './icons.js';
+import { icon, hydrateIcons, fileKind, isTextFile, isRunnableFile } from './icons.js';
 import { api } from './api.js';
 import {
   state, on, activeTab, makeTab, addTab, setActive, closeTab, updateTab, touchTab,
@@ -140,6 +140,7 @@ async function boot() {
   wireWheelZoom();
   wireDragDrop();
   wireSplitters();
+  wireTabsWheel();
   wireEvents();
   wireDesktop();
   wireOfficeDirty();
@@ -157,7 +158,11 @@ async function boot() {
 
   const restore = (session?.tabs || []).filter((t) => t.path).slice(0, 12);
   if (DETACHED_FILE) {
-    await openFile(DETACHED_FILE, { quiet: true }).catch(() => {});
+    // A torn-off window must restore its tab, never re-run a .bat/.cmd it was
+    // torn from, so pin the mode openFile would otherwise choose itself.
+    const detName = baseName(DETACHED_FILE);
+    const detExt = (detName.includes('.') ? detName.split('.').pop() : '').toLowerCase();
+    await openFile(DETACHED_FILE, { quiet: true, mode: defaultModeFor(detExt, detName) }).catch(() => {});
   } else if (restore.length) {
     for (const t of restore) {
       // A code/text tab restored from an older session must not come back as the
@@ -253,6 +258,37 @@ function renderTabs() {
   for (const tab of state.tabs) dom.tabs.append(tabNode(tab));
   dom.btnNewTab.disabled = false;
   dom.tabbar.classList.toggle('is-empty', !state.tabs.length);
+  const active = dom.tabs.querySelector('.tab.is-active');
+  if (active) requestAnimationFrame(() => revealTab(active, false));
+}
+
+/** Keep the active tab inside the visible part of the scrollable strip. */
+function revealTab(node, smooth = true) {
+  if (!node || !dom.tabs) return;
+  const strip = dom.tabs;
+  const nr = node.getBoundingClientRect();
+  const sr = strip.getBoundingClientRect();
+  if (nr.left >= sr.left - 1 && nr.right <= sr.right + 1) return;
+  const delta = nr.right > sr.right ? nr.right - sr.right : nr.left - sr.left;
+  try {
+    strip.scrollBy({ left: Math.round(delta), behavior: smooth ? 'smooth' : 'auto' });
+  } catch {
+    strip.scrollLeft += Math.round(delta);
+  }
+}
+
+/** Mouse-wheel over the tab strip scrolls it sideways when it overflows. */
+function wireTabsWheel() {
+  if (!dom.tabs) return;
+  dom.tabs.addEventListener('wheel', (event) => {
+    if (event.ctrlKey) return; // Ctrl+wheel is editor zoom elsewhere
+    const strip = dom.tabs;
+    if (strip.scrollWidth <= strip.clientWidth + 1) return;
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (!delta) return;
+    strip.scrollLeft += delta;
+    event.preventDefault();
+  }, { passive: false });
 }
 
 function flushPendingTabsRender() {
@@ -289,6 +325,7 @@ function patchTabNode(tab) {
   node.classList.toggle('is-dirty', !!tab.dirty);
   node.classList.toggle('is-active', tab.id === state.activeId);
   node.querySelector('.tab-name').textContent = tab.name;
+  if (tab.id === state.activeId) revealTab(node, true);
 }
 
 /* ============================================================ tab drag / tear-off */
@@ -677,7 +714,11 @@ async function closeMany(ids) {
 async function requestClose(id, { silent = false } = {}) {
   const tab = state.tabs.find((t) => t.id === id);
   if (!tab) return true;
-  if (tab.dirty) {
+  const officeTab = isOfficeTab(tab);
+  // Office tabs own their unsaved state. The main process asks the embedded
+  // editor and shows its native 保存 / 不保存 / 取消 prompt — showing FileMeow's
+  // own modal first made closing a dirty document ask the same question twice.
+  if (tab.dirty && !officeTab) {
     const choice = await modal({
       title: '保存对文件的修改？',
       desc: `<b style="color:var(--txt)">${esc(tab.name)}</b> 有未保存的更改。`,
@@ -694,7 +735,7 @@ async function requestClose(id, { silent = false } = {}) {
       if (!ok) return false;
     }
   }
-  if (isOfficeTab(tab)) {
+  if (officeTab) {
     // The embedded editors keep their own dirty state; ask the main process to
     // run the same save/discard/cancel prompt used when the app itself closes.
     const view = officeViewForTab(tab.id);
@@ -716,11 +757,40 @@ async function requestClose(id, { silent = false } = {}) {
 }
 
 /* ============================================================ open / load */
+// The explorer opens files on a single click, so a real double click produces
+// two clicks; fold the launches of one gesture into a single run.
+const RUN_REPEAT_MS = 900;
+let lastRunPath = '';
+let lastRunAt = 0;
+
+/** Run a .bat/.cmd through the OS shell instead of creating an editor tab. */
+async function runScript(abs, name) {
+  const now = Date.now();
+  if (lastRunPath && now - lastRunAt < RUN_REPEAT_MS && samePath(lastRunPath, abs)) return;
+  lastRunPath = abs;
+  lastRunAt = now;
+  try {
+    const res = await window.peekDesktop.runFile(abs);
+    if (res?.ok) toast(`正在运行 ${name}`, { kind: 'success', timeout: 2600 });
+    else toast('无法运行脚本', { msg: res?.error || '未知错误', kind: 'error' });
+  } catch (err) {
+    toast('无法运行脚本', { msg: err.message, kind: 'error' });
+  }
+}
+
 async function openFile(p, opts = {}) {
   if (!p) return null;
   const abs = String(p);
   const name = baseName(abs);
   const ext = (name.includes('.') ? name.split('.').pop() : '').toLowerCase();
+  // Windows scripts are programs, not documents: a plain open runs them through
+  // the OS shell exactly like Explorer. An explicit mode, or a line/find jump
+  // from search, is a request to view the text and keeps the editor behaviour.
+  const wantsText = !!(opts.mode || opts.line || opts.find || opts.hash);
+  if (!wantsText && isRunnableFile(name) && window.peekDesktop?.runFile) {
+    await runScript(abs, name);
+    return null;
+  }
   const existing = state.tabs.find((t) => samePath(t.path, abs) && t.origin === 'fs');
   if (existing) {
     if (opts.activate !== false) setActive(existing.id);
@@ -898,6 +968,12 @@ function setMode(mode) {
 
 function syncModeSeg(tab) {
   const text = tabIsText(tab);
+  // The seg keeps one fixed width: preview-only files show "eye + Preview",
+  // text files show the three eye/code/split buttons instead. Toggling the label
+  // (rather than the box) is what keeps the tab strip from jumping.
+  const label = dom.modeSeg.querySelector('[data-mode="preview"] .mode-label');
+  if (label) label.hidden = text;
+  dom.modeSeg.classList.toggle('is-text', text);
   $$('.mode-btn', dom.modeSeg).forEach((b) => {
     const applicable = b.dataset.mode === 'preview' || text;
     b.hidden = !applicable;

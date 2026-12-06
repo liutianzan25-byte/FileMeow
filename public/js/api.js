@@ -23,8 +23,6 @@ export const api = {
   file: (p) => req(`/api/file?path=${enc(p)}`),
   rawUrl: (p) => `/api/raw?path=${enc(p)}`,
   save: (payload) => req('/api/save', { method: 'POST', body: JSON.stringify(payload) }),
-  saveBinary: (payload) => req('/api/save-binary', { method: 'POST', body: JSON.stringify(payload) }),
-  create: (p, type, content = '') => req('/api/create', { method: 'POST', body: JSON.stringify({ path: p, type, content }) }),
   rename: (p, to) => req('/api/rename', { method: 'POST', body: JSON.stringify({ path: p, to }) }),
   duplicate: (p) => req('/api/duplicate', { method: 'POST', body: JSON.stringify({ path: p }) }),
   remove: (p, permanent = false) => req('/api/delete', { method: 'POST', body: JSON.stringify({ path: p, permanent }) }),

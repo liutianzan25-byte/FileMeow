@@ -37,7 +37,6 @@ export function initQuickOpen({ palette, scrimEl, commands = [] }) {
   scrim.addEventListener('mousedown', () => { if (open) closePalette(); });
 }
 
-export function setCommands(cmds) { commandRegistry = cmds; }
 export function isPaletteOpen() { return open; }
 
 export function openPalette(nextMode = 'files', seed = '') {

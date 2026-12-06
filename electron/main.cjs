@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, shell, dialog, screen, webContents } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, shell, dialog, screen, webContents, net } = require('electron');
 // The bundled Office hosts are a large prebuilt Apache-2.0 runtime that is not
 // checked into the source repository (see README). Keep the rest of the app
 // usable when it has not been downloaded yet.
@@ -8,6 +8,8 @@ try { officeHosts = require('./office-hosts.cjs'); } catch (err) {
 }
 const path = require('node:path');
 const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const { spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -212,14 +214,34 @@ function officeGuestTabId(guest) {
 // Word only exposes its dirty flag through the same request/response channel the
 // close prompt uses.  Keep one probe in flight per guest so a background poll
 // can never swallow the reply the close flow is waiting for.
+//
+// The editor's own "modified" flag is monotonic: Ctrl+Z back to the saved text
+// never clears it, which left the amber tab dot on after an undo.  The guest
+// also publishes a document signature (`__fpDocHash`); whenever the engine says
+// "clean" we remember that signature, and a later "dirty" that matches it is
+// really clean (undo back to the saved version).
+function wordGuestHash(guest) {
+  try {
+    return guest.executeJavaScript('window.__fpDocHash ? window.__fpDocHash() : null', true).catch(() => null);
+  } catch {
+    return Promise.resolve(null);
+  }
+}
+
 function wordGuestDirty(guest) {
   if (guest.__peekWordDirty) return guest.__peekWordDirty;
   const reply = waitForCloseReply(`word-check:${guest.id}`, 3000);
+  const hashPromise = wordGuestHash(guest);
   guest.__peekWordDirty = (async () => {
     try { guest.send('docs:close-check'); } catch { return false; }
-    const state = await reply;
-    closeLog('dirty:word-result', guest.id, JSON.stringify(state));
-    return !!(state && state.dirty);
+    const [state, hash] = await Promise.all([reply, hashPromise]);
+    closeLog('dirty:word-result', guest.id, JSON.stringify(state), String(hash));
+    const engineDirty = !!(state && state.dirty);
+    if (hash) {
+      if (!engineDirty) guest.__fpWordSavedHash = hash;
+      else if (guest.__fpWordSavedHash && guest.__fpWordSavedHash === hash) return false;
+    }
+    return engineDirty;
   })().finally(() => { guest.__peekWordDirty = null; });
   return guest.__peekWordDirty;
 }
@@ -238,13 +260,58 @@ function slidesGuestDirty(guest) {
   return guest.__peekSlidesDirty;
 }
 
+function guestDocHash(guest) {
+  try {
+    return guest.executeJavaScript('window.__fpDocHash ? window.__fpDocHash() : null', true).catch(() => null);
+  } catch {
+    return Promise.resolve(null);
+  }
+}
+
+// Sheets: the edit journal counter is sticky (it never drops back when an edit
+// is undone), so the unsaved dot used to stay on after Ctrl+Z. The guest keeps
+// a revision counter (bumped by every Univer command) and a workbook signature
+// that ignores conditional-formatting resources (those are injected by FileMeow
+// at load and must not count as an edit). Dirty = signature differs from the
+// last saved one.
+function sheetsGuestDirty(guest) {
+  if (guest.__peekSheetsDirty) return guest.__peekSheetsDirty;
+  guest.__peekSheetsDirty = (async () => {
+    const pending = (pendingOfficeEdits.get(guest.id) || 0) > 0;
+    let rev = null;
+    try {
+      rev = await guest.executeJavaScript('window.__fpRev ? window.__fpRev() : null', true);
+    } catch { rev = null; }
+    if (!guest.__fpSheetsSavedHash) {
+      // Wait for the signature to settle: the first poll can run before the
+      // workbook has finished importing (a blank snapshot), and committing that
+      // as "saved" would mark the freshly opened file dirty.
+      const hash = await guestDocHash(guest);
+      if (hash && hash === guest.__fpSheetsCandidateHash) {
+        guest.__fpSheetsSavedHash = hash;
+        guest.__fpSheetsRev = rev;
+      } else {
+        guest.__fpSheetsCandidateHash = hash;
+      }
+      return false;
+    }
+    if (!pending && rev !== null && rev === guest.__fpSheetsRev) return guest.__fpLastSheetsDirty === true;
+    const hash = await guestDocHash(guest);
+    guest.__fpSheetsRev = rev;
+    const dirty = !!hash && hash !== guest.__fpSheetsSavedHash;
+    guest.__fpLastSheetsDirty = dirty;
+    return dirty;
+  })().finally(() => { guest.__peekSheetsDirty = null; });
+  return guest.__peekSheetsDirty;
+}
+
 async function officeGuestDirty(guest) {
   const kind = officeGuestKind(guest);
   closeLog('dirty:start', guest.id, kind);
   if (!kind || guest.isDestroyed()) return false;
   if (kind === 'word') return wordGuestDirty(guest);
   if (kind === 'slides') return slidesGuestDirty(guest);
-  if (kind === 'sheets') return (pendingOfficeEdits.get(guest.id) || 0) > 0;
+  if (kind === 'sheets') return sheetsGuestDirty(guest);
   return false;
 }
 
@@ -265,13 +332,6 @@ function watchOfficeGuestDirty(win, guest) {
     let dirty = false;
     try { dirty = await officeGuestDirty(guest); } catch { dirty = false; }
     if (stopped || win.isDestroyed() || guest.isDestroyed()) return;
-    // Univer's journal counter drops back to 0 when a cell edit is committed
-    // even though the workbook still differs from disk. Keep the dot once a
-    // sheet edit has been seen; an explicit save clears the sticky flag.
-    if (officeGuestKind(guest) === 'sheets') {
-      if (dirty) guest.__peekSheetsDirty = true;
-      else if (guest.__peekSheetsDirty) dirty = true;
-    }
     if (dirty !== last) {
       last = dirty;
       const tabId = officeGuestTabId(guest);
@@ -299,7 +359,10 @@ async function officeGuestSave(guest) {
   closeLog('save:result', guest.id, String(ok));
   if (kind === 'sheets') {
     pendingOfficeEdits.set(guest.id, 0);
-    guest.__peekSheetsDirty = false;
+    // The next poll re-reads the saved signature, so undoing back to this state
+    // is recognised as clean.
+    guest.__fpSheetsSavedHash = null;
+    guest.__fpLastSheetsDirty = false;
   }
   return ok === true;
 }
@@ -392,7 +455,7 @@ function fileSignature(file) {
 
 // The renderer saves Office documents through the editor's own fire-and-forget
 // save bridge. Watch the file after the save request: only a real write clears
-// the sheet dirty sticky flag, so a failed save keeps the amber dot visible.
+// the sheet pending edits, so a failed save keeps the amber dot visible.
 function watchOfficeSaveWrite(guest, file) {
   if (!file) return;
   const before = fileSignature(file);
@@ -401,7 +464,8 @@ function watchOfficeSaveWrite(guest, file) {
     if (guest.isDestroyed()) return;
     if (fileSignature(file) !== before) {
       pendingOfficeEdits.set(guest.id, 0);
-      guest.__peekSheetsDirty = false;
+      guest.__fpSheetsSavedHash = null;
+      guest.__fpLastSheetsDirty = false;
       return;
     }
     if (Date.now() - started > 15000) return;
@@ -519,7 +583,7 @@ function commonWindowOptions() {
       sandbox: false,
       spellcheck: false,
       webviewTag: true,
-      additionalArguments: ['--peek-office-root=' + ROOT],
+      additionalArguments: ['--peek-office-root=' + ROOT, '--peek-app-version=' + app.getVersion()],
     },
   };
 }
@@ -886,6 +950,11 @@ function applyOfficeTheme(theme) {
 globalThis.__peekOfficeTheme = officeTheme;
 globalThis.__peekOfficeDocTheme = officeDocTheme;
 
+// Windows scripts that are executed through the OS shell instead of being
+// opened as text. Keep in sync with isRunnableFile() in public/js/icons.js; this
+// list is authoritative because the main process validates every request.
+const RUN_FILE_EXTS = new Set(['.bat', '.cmd']);
+
 // ---------------------------------------------------------------- IPC
 ipcMain.handle('peek:win', (event, action) => {
   const win = windowForEvent(event);
@@ -927,6 +996,40 @@ ipcMain.handle('peek:take-open-file', (event) => {
   pendingOpenFile = null;
   initialFile = null;
   return file;
+});
+
+// Run a .bat/.cmd the way Explorer does on double click. The renderer decides
+// when a plain open means "run", but the path and extension are re-validated
+// here so this bridge can never execute an arbitrary file.
+ipcMain.handle('peek:run-file', async (_event, filePath) => {
+  try {
+    const requested = String(filePath || '').trim();
+    if (!requested || !path.isAbsolute(requested)) return { ok: false, error: 'invalid-path' };
+    const fullPath = path.resolve(requested);
+    if (!RUN_FILE_EXTS.has(path.extname(fullPath).toLowerCase())) return { ok: false, error: 'unsupported-type' };
+    const stat = await fs.promises.stat(fullPath);
+    if (!stat.isFile()) return { ok: false, error: 'not-a-file' };
+    // `shell.openPath` (ShellExecute) is not usable for .bat/.cmd in this
+    // Electron build: its promise never settles and the script never starts.
+    // Running the script through cmd.exe is what the batfile association does
+    // on a double click. `shell: true` makes Node build the properly quoted
+    // `cmd /d /s /c ""<path>""` command line, so paths with spaces or `&` work;
+    // detached gives the script its own console and keeps it running if
+    // FileMeow is closed.
+    return await new Promise((resolve) => {
+      const child = spawn(`"${fullPath}"`, {
+        shell: true,
+        cwd: path.dirname(fullPath),
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false,
+      });
+      child.once('error', (err) => resolve({ ok: false, error: String((err && err.message) || err) }));
+      child.once('spawn', () => { child.unref(); resolve({ ok: true }); });
+    });
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  }
 });
 
 // ---------------------------------------------------------------- new file
@@ -1138,6 +1241,218 @@ ipcMain.handle('peek:print-file', async (_event, payload) => {
     url: url.href,
     title: `打印预览 · ${String(payload.name || path.basename(file))}`,
   });
+});
+
+// ---------------------------------------------------------------- updates
+// Settings → 更新 talks to the public GitHub releases API. The renderer never
+// supplies a URL: the main process asks GitHub itself, remembers the answer,
+// and only downloads / launches the asset it verified. FILEMEOW_UPDATE_API is
+// an escape hatch for local end-to-end tests (a JSON file served from disk).
+const UPDATE_REPO = 'liutianzan25-byte/FileMeow';
+const UPDATE_API = process.env.FILEMEOW_UPDATE_API
+  || `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
+const UPDATE_UA = `FileMeow/${app.getVersion()} (+https://github.com/${UPDATE_REPO})`;
+let lastRelease = null;
+let downloadedUpdate = null;
+let pendingInstaller = '';
+let pendingInstallerTimer = 0;
+
+function versionParts(value) {
+  return String(value || '').replace(/^v/i, '').split('.').map((part) => parseInt(part, 10) || 0);
+}
+
+function compareVersions(a, b) {
+  const pa = versionParts(a);
+  const pb = versionParts(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff) return diff;
+  }
+  return 0;
+}
+
+async function fetchLatestRelease() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await net.fetch(UPDATE_API, {
+      headers: { 'User-Agent': UPDATE_UA, Accept: 'application/vnd.github+json' },
+      signal: controller.signal,
+    });
+    if (res.status === 404) {
+      return { ok: false, reason: 'no-release', message: 'GitHub 上还没有已发布的版本。' };
+    }
+    if (res.status === 403) {
+      return { ok: false, reason: 'rate-limit', message: 'GitHub 暂时限制了请求频率，请稍后再试。' };
+    }
+    if (!res.ok) return { ok: false, reason: 'http', message: `GitHub 返回 HTTP ${res.status}。` };
+    const data = await res.json();
+    // GitHub tags keep a leading "v"; the UI shows plain numbers everywhere
+    const latest = String(data.tag_name || data.name || '').trim().replace(/^v/i, '');
+    if (!latest) return { ok: false, reason: 'bad-data', message: 'GitHub 返回的版本信息不完整。' };
+    const assets = Array.isArray(data.assets) ? data.assets : [];
+    const asset = assets.find((a) => /^FileMeow-.*\.exe$/i.test(a.name || ''))
+      || assets.find((a) => /\.exe$/i.test(a.name || '') && !/deploy|uninstall/i.test(a.name || ''));
+    const current = app.getVersion();
+    return {
+      ok: true,
+      current,
+      latest,
+      newer: compareVersions(latest, current) > 0,
+      notes: typeof data.body === 'string' ? data.body : '',
+      page: data.html_url || `https://github.com/${UPDATE_REPO}/releases`,
+      publishedAt: data.published_at || '',
+      asset: asset ? {
+        name: asset.name,
+        size: Number(asset.size) || 0,
+        url: asset.browser_download_url,
+        digest: typeof asset.digest === 'string' ? asset.digest : '',
+      } : null,
+    };
+  } catch (err) {
+    const aborted = err && (err.name === 'AbortError' || err.name === 'TimeoutError');
+    return {
+      ok: false,
+      reason: aborted ? 'timeout' : 'network',
+      message: aborted ? '连接 GitHub 超时，请稍后重试。' : '无法连接 GitHub，请检查网络。',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+ipcMain.handle('peek:app-version', () => ({
+  version: app.getVersion(),
+  name: app.getName(),
+  electron: process.versions.electron,
+  platform: process.platform,
+}));
+
+ipcMain.handle('peek:update-check', async () => {
+  const info = await fetchLatestRelease();
+  if (info.ok) lastRelease = info;
+  return info;
+});
+
+ipcMain.handle('peek:update-download', async (event) => {
+  const info = lastRelease;
+  if (!info || !info.ok || !info.newer) return { ok: false, message: '当前没有可下载的新版本。' };
+  if (!info.asset) return { ok: false, message: `${info.latest} 没有发布 Windows 安装包。` };
+  if (downloadedUpdate && downloadedUpdate.version === info.latest && fs.existsSync(downloadedUpdate.path)) {
+    return { ok: true, ...downloadedUpdate };
+  }
+  const folder = path.join(app.getPath('temp'), 'FileMeow-updates');
+  try {
+    await fsp.mkdir(folder, { recursive: true });
+  } catch (err) {
+    return { ok: false, message: `无法创建下载目录：${(err && err.message) || err}` };
+  }
+  const name = path.basename(info.asset.name).replace(/[^\w.-]+/g, '_');
+  const target = path.join(folder, name);
+  const partial = `${target}.part`;
+  const sender = event.sender;
+  const sendProgress = (received, total) => {
+    if (!sender || sender.isDestroyed()) return;
+    try {
+      sender.send('peek:update-progress', {
+        received,
+        total,
+        percent: total ? Math.min(100, Math.round((received / total) * 100)) : 0,
+      });
+    } catch { /* the window is gone */ }
+  };
+  const controller = new AbortController();
+  let timer = 0;
+  try {
+    // a slow link must fail eventually, not hang the settings panel forever
+    timer = setTimeout(() => controller.abort(), 15 * 60 * 1000);
+    const res = await net.fetch(info.asset.url, {
+      headers: { 'User-Agent': UPDATE_UA },
+      signal: controller.signal,
+      redirect: 'follow',
+    });
+    clearTimeout(timer);
+    if (!res.ok || !res.body) return { ok: false, message: `下载失败：HTTP ${res.status}` };
+    const total = Number(res.headers.get('content-length')) || info.asset.size || 0;
+    const crypto = require('node:crypto');
+    const hash = crypto.createHash('sha256');
+    // write through a file handle: a stream's async 'error' event would surface
+    // as an uncaught main-process exception instead of a retryable message
+    const handle = await fsp.open(partial, 'w');
+    const reader = res.body.getReader();
+    let received = 0;
+    let lastTick = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = Buffer.from(value);
+        received += chunk.length;
+        hash.update(chunk);
+        await handle.write(chunk);
+        const now = Date.now();
+        if (now - lastTick > 200) { lastTick = now; sendProgress(received, total); }
+      }
+    } finally {
+      await handle.close().catch(() => { /* already closed */ });
+    }
+    sendProgress(received, total);
+    if (total && received !== total) {
+      try { fs.rmSync(partial, { force: true }); } catch { /* ignore */ }
+      return { ok: false, message: `下载不完整（${received}/${total} 字节），请重试。` };
+    }
+    const digest = String(info.asset.digest || '').toLowerCase();
+    if (digest.startsWith('sha256:')) {
+      const actual = hash.digest('hex');
+      if (actual !== digest.slice(7)) {
+        try { fs.rmSync(partial, { force: true }); } catch { /* ignore */ }
+        return { ok: false, message: '安装包校验失败（SHA-256 不匹配），请重试。' };
+      }
+    }
+    try { fs.rmSync(target, { force: true }); } catch { /* ignore */ }
+    fs.renameSync(partial, target);
+    downloadedUpdate = { path: target, version: info.latest, size: received };
+    return { ok: true, ...downloadedUpdate };
+  } catch (err) {
+    if (timer) clearTimeout(timer);
+    try { fs.rmSync(partial, { force: true }); } catch { /* ignore */ }
+    const aborted = err && err.name === 'AbortError';
+    return {
+      ok: false,
+      message: aborted ? '下载超时，请重试。' : `下载失败：${(err && err.message) || err}`,
+    };
+  }
+});
+
+ipcMain.handle('peek:update-install', async () => {
+  // only the file this process downloaded and verified may be launched
+  const folder = path.resolve(app.getPath('temp'), 'FileMeow-updates');
+  const update = downloadedUpdate;
+  if (!update || !fs.existsSync(update.path) || path.dirname(path.resolve(update.path)) !== folder) {
+    return { ok: false, message: '请先下载新版本安装包。' };
+  }
+  pendingInstaller = update.path;
+  clearTimeout(pendingInstallerTimer);
+  // quitting runs the normal close prompt (unsaved documents get their save
+  // dialog). If the user cancels, will-quit never fires -- drop the request
+  // instead of launching an installer on some later, unrelated quit.
+  pendingInstallerTimer = setTimeout(() => { pendingInstaller = ''; }, 3 * 60 * 1000);
+  setTimeout(() => app.quit(), 250);
+  return { ok: true, version: update.version };
+});
+
+app.on('will-quit', () => {
+  if (!pendingInstaller) return;
+  const installer = pendingInstaller;
+  pendingInstaller = '';
+  clearTimeout(pendingInstallerTimer);
+  try {
+    // IExpress shows the same install dialog as a manual double-click; it also
+    // closes any leftover FileMeow process, so starting it while we exit is safe
+    spawn('cmd.exe', ['/c', 'start', '', installer], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  } catch (err) {
+    console.error('[peek] could not start installer', err);
+  }
 });
 
 // ---------------------------------------------------------------- lifecycle

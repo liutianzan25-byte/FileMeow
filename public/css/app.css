@@ -418,8 +418,15 @@ body.is-resizing * { pointer-events: none !important; }
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
-.tabs { flex: 1 1 auto; display: flex; align-items: stretch; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.tabs::-webkit-scrollbar { height: 0; }
+/* Tabs must be able to shrink below their content width, otherwise the strip
+   grows past the tabbar and the overflow is clipped with no way to reach the
+   hidden tabs. `min-width: 0` makes overflow-x actually scroll; the thin
+   scrollbar (plus wheel scrolling in main.js) is the visible affordance. */
+.tabs { flex: 1 1 auto; min-width: 0; display: flex; align-items: stretch; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: var(--line-hard) transparent; }
+.tabs::-webkit-scrollbar { height: 4px; }
+.tabs::-webkit-scrollbar-track { background: transparent; }
+.tabs::-webkit-scrollbar-thumb { background: var(--line-hard); border-radius: 2px; }
+.tabs:hover::-webkit-scrollbar-thumb { background: var(--txt-3); }
 .tab {
   display: flex; align-items: center; gap: 6px;
   padding: 0 8px 0 11px; height: 100%;
@@ -539,15 +546,21 @@ body.is-tab-dragging iframe { pointer-events: none !important; }
   padding: 0 8px; border-left: 1px solid var(--line-soft);
 }
 .mode-seg {
-  display: flex; align-items: center; gap: 1px;
+  /* One fixed width for every file type. Text files show the eye/code/split
+     icons; preview-only formats (Office, PDF, media) show the eye icon plus the
+     "Preview" label in exactly the same box, so switching files never shifts the
+     tab strip and the chrome does not jump. */
+  box-sizing: border-box; width: 104px;
+  display: flex; align-items: center; justify-content: center; gap: 1px;
   padding: 2px; border-radius: 7px;
   background: var(--bg-deep); border: 1px solid var(--line);
 }
 html[data-theme="light"] .mode-seg { background: var(--raised); }
 .mode-btn {
-  display: flex; align-items: center; gap: 5px;
-  height: 22px; padding: 0 7px; border-radius: 5px;
-  color: var(--txt-3); font-size: 11.5px;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  flex: 1 1 0; min-width: 0;
+  height: 22px; padding: 0 6px; border-radius: 5px;
+  color: var(--txt-3); font-size: 11.5px; white-space: nowrap;
   transition: background .15s var(--ease), color .15s var(--ease);
 }
 .mode-btn:hover { color: var(--txt); background: var(--hover); }
@@ -958,6 +971,18 @@ body.ctx-open .titlebar { -webkit-app-region: no-drag; }
 .set-row .set-label span { display: block; font-size: 11px; color: var(--txt-3); margin-top: 2px; line-height: 1.5; }
 .set-row .field { width: 96px; flex: 0 0 auto; }
 .set-row .range { width: 96px; flex: 0 0 auto; }
+
+/* settings → 更新 */
+.update-box { display: flex; flex-direction: column; gap: 5px; }
+.update-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.update-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.update-badge {
+  font-size: 12.5px; font-weight: 650; color: var(--txt);
+  font-variant-numeric: tabular-nums; letter-spacing: .2px;
+}
+.update-hint { font-size: 11px; color: var(--txt-3); }
+.update-status { font-size: 11px; line-height: 1.6; color: var(--txt-4); min-height: 18px; }
+.update-status.is-error { color: var(--red); }
 
 .root-list { display: flex; flex-direction: column; gap: 4px; padding: 0 14px; }
 .root-item {

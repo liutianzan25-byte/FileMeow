@@ -10,6 +10,8 @@
 // throw away unsaved document state and reload the whole engine on the way
 // back; hiding keeps undo history, caret, scroll position and edits intact.
 
+import { readWorkbookConditionalFormatting } from './cf.js';
+
 function toFileUrl(p) {
   let s = String(p).replace(/\\/g, '/');
   if (!s.startsWith('/')) s = '/' + s;
@@ -54,17 +56,6 @@ function hideEntry(entry) {
   if (window.__filemeowOffice?.webview === entry.wv) window.__filemeowOffice = null;
 }
 
-/** Live office editors, keyed by their tab id (used by the close prompts). */
-export function liveOfficeViews() {
-  const list = [];
-  for (const [tabId, entry] of liveViews) {
-    let webContentsId = 0;
-    try { webContentsId = entry.wv.getWebContentsId(); } catch { /* not attached yet */ }
-    list.push({ tabId, kind: entry.kind, path: entry.path, webContentsId });
-  }
-  return list;
-}
-
 export function officeViewForTab(tabId) {
   return liveViews.get(tabId) || null;
 }
@@ -77,10 +68,6 @@ export function releaseOfficeTab(tabId) {
   try { entry.wv.remove(); } catch { /* already gone */ }
   try { entry.wrap.remove(); } catch { /* already gone */ }
   if (layer && !layer.children.length) layer.style.display = 'none';
-}
-
-export function releaseAllOfficeViews() {
-  for (const tabId of [...liveViews.keys()]) releaseOfficeTab(tabId);
 }
 
 export async function renderOffice(ctx) {
@@ -131,10 +118,22 @@ export async function renderOffice(ctx) {
   const entry = { wrap, wv, kind, path: filePath, pageUrl };
   const liteUrl = new URL('./compact/' + kind + '.js', import.meta.url).href;
   let liteCode = null;
+  let cfPayloadPromise = null;
+  const loadCfPayload = () => {
+    if (kind !== 'sheets') return Promise.resolve(null);
+    if (!cfPayloadPromise) cfPayloadPromise = readWorkbookConditionalFormatting(ctx).catch(() => null);
+    return cfPayloadPromise;
+  };
   const injectLite = async () => {
     try {
       if (!liteCode) liteCode = await (await fetch(liteUrl)).text();
       await wv.executeJavaScript(liteCode, true);
+      // The spreadsheet engine does not import <conditionalFormatting>; hand it
+      // the rules parsed from the package so data bars / highlights render.
+      const payload = await loadCfPayload();
+      if (payload) {
+        await wv.executeJavaScript(`window.__fpApplyCF && window.__fpApplyCF(${JSON.stringify(payload)})`, true);
+      }
     } catch (err) {
       console.warn('[filemeow] lite chrome injection failed', err);
     }

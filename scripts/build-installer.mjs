@@ -4,7 +4,7 @@
  *   node scripts/build-installer.mjs [--app D:\...\dist\FileMeow] [--out D:\...\installer]
  *
  * Produces:
- *   <out>\FileMeow-1.0.0.exe   single self-extracting installer (IExpress)
+ *   <out>\FileMeow-<version>.exe   single self-extracting installer (IExpress)
  *   <out>\FileMeowDeploy.exe            plain installer (needs payload.zip beside it)
  *   <out>\payload.zip          app payload
  */
@@ -29,7 +29,10 @@ const icon = path.join(root, 'scripts', 'installer', 'FileMeow.ico');
 const setupCs = path.join(root, 'scripts', 'installer', 'Setup.cs');
 const setupExe = path.join(outDir, 'FileMeowDeploy.exe');
 const payloadZip = path.join(outDir, 'payload.zip');
-const finalExe = path.join(outDir, 'FileMeow-1.0.0.exe');
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const version = String(pkg.version || '0.0.0');
+const installerName = `FileMeow-${version}.exe`;
+const finalExe = path.join(outDir, installerName);
 
 const step = (msg) => console.log(`[installer] ${msg}`);
 
@@ -82,7 +85,7 @@ await fsp.writeFile(path.join(staging, 'install.cmd'), [
 ].join('\r\n'), 'utf8');
 
 const sedName = path.join(staging, 'filemeow.sed');
-const iexpressTarget = path.join(outDir, 'FileMeow-1.0.0.exe');
+const iexpressTarget = finalExe;
 const sed = [
   '[Version]',
   'Class=IEXPRESS',
@@ -142,7 +145,7 @@ try { await fsp.rm(staging, { recursive: true, force: true }); } catch { /* igno
 const readme = [
   'FileMeow Windows 安装包',
   '',
-  '安装：双击 FileMeow-1.0.0.exe。',
+  `安装：双击 ${installerName}。`,
   '  安装位置：%LOCALAPPDATA%\\Programs\\FileMeow',
   '  会创建开始菜单快捷方式、写入“已安装的应用”并注册支持格式的“打开方式”。',
   '',
@@ -156,7 +159,7 @@ await fsp.writeFile(path.join(outDir, 'README.txt'), readme, 'utf8');
 
 const sizeMb = (p) => (fs.statSync(p).size / 1024 / 1024).toFixed(1);
 step(`完成：${outDir}`);
-for (const f of ['FileMeow-1.0.0.exe', 'FileMeowDeploy.exe', 'payload.zip', 'README.txt']) {
+for (const f of [installerName, 'FileMeowDeploy.exe', 'payload.zip', 'README.txt']) {
   const p = path.join(outDir, f);
   if (fs.existsSync(p)) step(`  ${f}  (${sizeMb(p)} MB)`);
 }

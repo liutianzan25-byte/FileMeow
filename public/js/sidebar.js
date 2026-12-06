@@ -1,7 +1,7 @@
-import { el, esc, baseName, dirName, fmtAgo, fmtBytes, debounce, highlightMatch } from './util.js';
+import { el, baseName, dirName, fmtAgo, debounce, highlightMatch } from './util.js';
 import { icon, fileKind } from './icons.js';
 import { api } from './api.js';
-import { state, setSettings, setUI, activeTab, persistConfig, pruneRecents } from './state.js';
+import { state, setSettings, activeTab, persistConfig, pruneRecents } from './state.js';
 import { ctxMenu, toast, emptyState, confirmDialog } from './ui.js';
 import { createTree } from './tree.js';
 import { openPath, bookmarkEntry, entryContextMenu, copyPath } from './ops.js';
@@ -25,7 +25,6 @@ export function setOutline(items) {
 }
 
 export function refreshTree(dir) { tree?.refresh(dir); }
-export function revealInTree(p) { if (currentView !== 'explorer') renderView('explorer'); tree?.reveal(p); }
 export function toggleDir(p) { tree?.toggleDir(p); }
 export function currentTree() { return tree; }
 
@@ -343,11 +342,174 @@ function renderSettings() {
   });
   g4.append(kl);
 
-  const g5 = group('关于');
-  g5.append(el('div', { class: 'form-hint', style: { lineHeight: '1.8' }, html:
-    `<b style="color:var(--txt-2)">FileMeow 1.0.0</b><br>独立文件预览与轻量编辑器，按 Ctrl+O 从磁盘直接打开文件。<br>
+  const g5 = group('更新');
+  renderUpdateSection(g5);
+
+  const g6 = group('关于');
+  g6.append(el('div', { class: 'form-hint', style: { lineHeight: '1.8' }, html:
+    `<b style="color:var(--txt-2)">FileMeow ${window.peekDesktop?.appVersion || ''}</b><br>独立文件预览与轻量编辑器，按 Ctrl+O 从磁盘直接打开文件。<br>
      支持 Markdown / 代码 / JSON / CSV / Excel / PDF / Word / PPT / 压缩包 / Notebook。<br>
      所有数据仅在本机处理，服务绑定 127.0.0.1，不会上传任何文件内容。` }));
 
   foot.append(el('span', { text: '设置会自动保存到本机' }));
+}
+
+/* ---------------------------------------------------------------- updates
+   Settings → 更新. The state lives outside renderSettings so leaving the panel
+   does not forget a finished download: coming back shows 立即安装 again. */
+const updateState = {
+  phase: 'idle', info: null, progress: null, message: '', version: '', downloaded: null,
+};
+let updateRefs = null;
+let updateProgressBound = false;
+
+function bindUpdateProgress() {
+  if (updateProgressBound) return;
+  const desk = window.peekDesktop;
+  if (typeof desk?.onUpdateProgress !== 'function') return;
+  updateProgressBound = true;
+  desk.onUpdateProgress((progress) => {
+    if (updateState.phase !== 'downloading') return;
+    updateState.progress = progress;
+    paintUpdate();
+  });
+}
+
+const updateMb = (bytes) => `${Math.max(1, Math.round(bytes / 1024 / 1024))} MB`;
+
+function paintUpdate() {
+  const refs = updateRefs;
+  if (!refs || !refs.btn.isConnected) { updateRefs = null; return; }
+  const { badge, hint, btn, status } = refs;
+  const { phase, info, version, progress, message } = updateState;
+  badge.textContent = version ? `v${version}` : 'v—';
+  btn.className = 'btn';
+  btn.disabled = false;
+  status.classList.toggle('is-error', phase === 'error');
+  if (!window.peekDesktop) {
+    hint.textContent = '桌面版功能';
+    btn.textContent = '检查更新';
+    btn.disabled = true;
+    status.textContent = '浏览器模式无法自动更新，请在安装版或桌面版中使用。';
+    return;
+  }
+  switch (phase) {
+    case 'checking':
+      hint.textContent = '正在连接 GitHub…';
+      btn.textContent = '检查中…';
+      btn.disabled = true;
+      status.textContent = '';
+      break;
+    case 'downloading':
+      hint.textContent = info ? `正在下载 v${info.latest}` : '正在下载…';
+      btn.textContent = progress?.percent ? `下载 ${progress.percent}%` : '下载中…';
+      btn.disabled = true;
+      status.textContent = progress?.received
+        ? `${updateMb(progress.received)} / ${progress?.total ? updateMb(progress.total) : '—'} · 下载完成后即可安装`
+        : `正在下载 ${info?.asset?.name || '安装包'}…`;
+      break;
+    case 'downloaded':
+      hint.textContent = `已下载 v${info?.latest || ''}`;
+      btn.textContent = '立即安装';
+      btn.className = 'btn btn-primary';
+      status.textContent = '安装会关闭 FileMeow 后启动安装程序；未保存的文档会先提示保存。';
+      break;
+    case 'installing':
+      hint.textContent = `正在安装 v${info?.latest || ''}`;
+      btn.textContent = '启动安装程序…';
+      btn.disabled = true;
+      status.textContent = 'FileMeow 关闭后会自动打开安装程序，按提示完成安装。';
+      break;
+    case 'latest':
+      hint.textContent = '已是最新版本';
+      btn.textContent = '重新检查';
+      status.textContent = `当前 v${version} 就是 GitHub 上发布的最新版本。`;
+      break;
+    case 'error':
+      hint.textContent = '检查失败';
+      btn.textContent = '重试';
+      status.textContent = message || '检查更新失败。';
+      break;
+    default:
+      hint.textContent = '检查是否有新版本';
+      btn.textContent = '检查更新';
+      status.textContent = '从 GitHub 检查最新版本，发现新版本会直接下载安装包。';
+  }
+}
+
+async function checkUpdate() {
+  const desk = window.peekDesktop;
+  if (!desk) return;
+  updateState.phase = 'checking';
+  updateState.message = '';
+  updateState.progress = null;
+  updateState.info = null;
+  paintUpdate();
+  const result = await desk.updateCheck().catch((err) => ({ ok: false, message: String((err && err.message) || err) }));
+  if (!result || !result.ok) {
+    updateState.phase = 'error';
+    updateState.message = result?.message || '检查更新失败。';
+    paintUpdate();
+    return;
+  }
+  updateState.info = result;
+  if (!result.newer) {
+    updateState.phase = 'latest';
+    paintUpdate();
+    return;
+  }
+  if (!result.asset) {
+    updateState.phase = 'error';
+    updateState.message = `GitHub 上 v${result.latest} 没有提供 Windows 安装包。`;
+    paintUpdate();
+    return;
+  }
+  // a newer release: one click downloads it, then the same button installs
+  updateState.phase = 'downloading';
+  updateState.progress = { received: 0, total: result.asset.size || 0, percent: 0 };
+  paintUpdate();
+  const download = await desk.updateDownload().catch((err) => ({ ok: false, message: String((err && err.message) || err) }));
+  if (!download || !download.ok) {
+    updateState.phase = 'error';
+    updateState.message = download?.message || '下载安装包失败。';
+    paintUpdate();
+    return;
+  }
+  updateState.downloaded = download;
+  updateState.phase = 'downloaded';
+  paintUpdate();
+}
+
+async function installUpdate() {
+  const desk = window.peekDesktop;
+  if (!desk || updateState.phase !== 'downloaded') return;
+  updateState.phase = 'installing';
+  paintUpdate();
+  const result = await desk.updateInstall().catch((err) => ({ ok: false, message: String((err && err.message) || err) }));
+  if (result && result.ok === false) {
+    updateState.phase = 'error';
+    updateState.message = result.message || '无法启动安装程序。';
+    paintUpdate();
+  }
+}
+
+function renderUpdateSection(group) {
+  const badge = el('span', { class: 'update-badge', text: 'v—' });
+  const hint = el('span', { class: 'update-hint', text: '检查是否有新版本' });
+  const btn = el('button', { class: 'btn', text: '检查更新' });
+  const status = el('div', { class: 'update-status', text: '' });
+  group.append(el('div', { class: 'update-box' },
+    el('div', { class: 'update-head' },
+      el('div', { class: 'update-line' }, badge, hint),
+      btn),
+    status));
+  updateRefs = { badge, hint, btn, status };
+  btn.onclick = () => {
+    if (updateState.phase === 'downloaded') { void installUpdate(); return; }
+    if (['checking', 'downloading', 'installing'].includes(updateState.phase)) return;
+    void checkUpdate();
+  };
+  bindUpdateProgress();
+  updateState.version = window.peekDesktop?.appVersion || updateState.version;
+  paintUpdate();
 }

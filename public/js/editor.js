@@ -262,9 +262,7 @@ export function updateDocValue(tab, text) {
 
 export function focus() { cm?.focus(); }
 export function refresh() { cm?.refresh(); }
-export function getCursor() { return cm?.getCursor(); }
 export function instance() { return cm; }
-export function markClean() { if (cm) cm.clearHistory(); }
 export function undo() { cm?.undo(); }
 export function redo() { cm?.redo(); }
 export function execCommand(name) { cm?.execCommand(name); }
@@ -510,8 +508,4 @@ export function closeFind() {
   findUi.root.hidden = true;
   clearFindMarks();
   cm?.focus();
-}
-
-export function openReplace() {
-  return openFind(true);
 }
