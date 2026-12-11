@@ -81,6 +81,20 @@ export function disposeCurrent() {
   clearToolbar();
 }
 
+/**
+ * Remember where the reader was in a preview, so switching back to the tab (or
+ * returning from source mode) lands on the same spot instead of the top.
+ * Callers must invoke this while the pane is still visible: hiding it first
+ * would reset the scroller to 0.
+ */
+export function saveScroll() {
+  if (!current || !current.handle?.scrollTop) return;
+  const tab = state.tabs.find((t) => t.id === current.tabId);
+  if (!tab) return;
+  const top = current.handle.scrollTop();
+  if (Number.isFinite(top)) tab.previewState.scroll = top;
+}
+
 function makeCtx(tab, controller, rendererName) {
   const sep = state.boot?.sep || '\\';
   const baseDir = tab.path ? dirName(tab.path) : null;
@@ -146,7 +160,14 @@ function makeCtx(tab, controller, rendererName) {
 export async function renderActive(tab, { keepScroll = true } = {}) {
   if (!pane) return;
   const token = ++currentToken;
-  const prevScroll = keepScroll && current?.tabId === tab?.id ? current.handle?.scrollTop?.() : null;
+  const sameTab = !!current && current.tabId === tab?.id;
+  const prevScroll = keepScroll && sameTab ? current.handle?.scrollTop?.() : null;
+  // Cross-tab switches pass keepScroll:false (there is no live handle for the
+  // incoming tab), yet the incoming tab still has a remembered position.
+  const hasAnchor = !!tab?.pendingHash;
+  const restore = prevScroll != null
+    ? prevScroll
+    : (!hasAnchor && Number.isFinite(tab?.previewState?.scroll) ? tab.previewState.scroll : null);
   disposeCurrent();
   pane.innerHTML = '';
   clearToolbar();
@@ -172,6 +193,8 @@ export async function renderActive(tab, { keepScroll = true } = {}) {
   pane.append(holder);
   const ctx = makeCtx(tab, controller, rendererName);
   ctx.container = holder;
+  // The anchor is honoured once; later renders of this tab must not jump back.
+  tab.pendingHash = null;
 
   current = { tabId: tab.id, controller, handle: null, rendererName };
 
@@ -188,7 +211,14 @@ export async function renderActive(tab, { keepScroll = true } = {}) {
     const rendererToolbar = pane.querySelector('.pane-toolbar');
     const host = toolbarHost();
     if (rendererToolbar && host) host.append(rendererToolbar);
-    if (prevScroll != null && current.handle.restoreScroll) current.handle.restoreScroll(prevScroll);
+    if (restore != null && current.handle.restoreScroll) {
+      const paint = () => {
+        if (token !== currentToken) return;
+        current.handle?.restoreScroll?.(restore);
+      };
+      paint();
+      requestAnimationFrame(paint);
+    }
     window.__peekOutline?.(current.handle.outline || [], tab);
     window.__peekRendered?.(tab, rendererName);
   } catch (err) {

@@ -749,8 +749,20 @@ textarea.field { height: auto; padding: 7px 9px; resize: vertical; font-family: 
 .sb-item.is-accent { color: var(--accent); }
 .sb-item.is-warn { color: var(--amber); }
 .sb-item.is-danger { color: var(--red); }
+button.sb-item { border: 0; background: transparent; font: inherit; color: inherit; }
 .sb-dot { width: 6px; height: 6px; border-radius: 99px; background: var(--green); box-shadow: 0 0 7px var(--green); }
 .sb-dot.is-dirty { background: var(--amber); box-shadow: 0 0 7px var(--amber); }
+.sb-path {
+  flex: 0 1 auto; min-width: 0; max-width: 62%;
+  padding: 0 8px; height: 100%;
+  display: flex; align-items: center;
+  color: var(--txt-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  cursor: pointer;
+}
+.sb-path:hover { background: var(--active); color: var(--txt); }
+.tabbar-right .path-tools { display: flex; align-items: center; gap: 1px; }
+.tabbar-right .path-tools .icon-btn { width: 25px; height: 25px; }
+.tabbar-right .path-tools .icon-btn svg { width: 14px; height: 14px; }
 
 /* welcome --------------------------------------------------------------- */
 .welcome {
@@ -763,7 +775,7 @@ textarea.field { height: auto; padding: 7px 9px; resize: vertical; font-family: 
 }
 .welcome.is-visible { display: block; animation: fadeUp .4s var(--ease) both; }
 .welcome-inner { max-width: 900px; margin: 0 auto; padding: 52px 40px 60px; }
-.welcome-hero { display: flex; align-items: flex-start; gap: 20px; margin-bottom: 34px; }
+.welcome-hero { display: flex; align-items: center; gap: 20px; margin-bottom: 34px; }
 .welcome-glyph {
   width: 62px; height: 62px; flex: 0 0 auto; border-radius: 17px;
   display: grid; place-items: center; color: var(--accent);
@@ -776,7 +788,7 @@ textarea.field { height: auto; padding: 7px 9px; resize: vertical; font-family: 
 .welcome h1 { margin: 0 0 8px; font-size: 27px; font-weight: 680; letter-spacing: -.4px; }
 .welcome h1 em { font-style: normal; color: var(--accent); }
 .welcome p.lede { margin: 0; color: var(--txt-2); font-size: 13.5px; line-height: 1.75; max-width: 620px; }
-.welcome-actions { display: flex; gap: 9px; margin-top: 18px; flex-wrap: wrap; }
+.welcome-actions { display: flex; gap: 9px; margin-top: 0; flex-wrap: wrap; }
 
 .welcome-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 9px; margin-top: 12px; }
 .fmt-card {
@@ -974,8 +986,9 @@ body.ctx-open .titlebar { -webkit-app-region: no-drag; }
 
 /* settings → 更新 */
 .update-box { display: flex; flex-direction: column; gap: 5px; }
-.update-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.update-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.update-head { display: flex; align-items: center; justify-content: flex-start; gap: 10px; flex-wrap: nowrap; }
+.update-box .btn { white-space: nowrap; flex: 0 0 auto; }
+.update-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 0 0 auto; }
 .update-badge {
   font-size: 12.5px; font-weight: 650; color: var(--txt);
   font-variant-numeric: tabular-nums; letter-spacing: .2px;

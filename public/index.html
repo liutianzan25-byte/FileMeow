@@ -26,7 +26,6 @@
     <button class="omnibox" id="omnibox" title="快速打开文件 (Ctrl+P)">
       <svg viewBox="0 0 24 24" width="14" height="14"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16.5 16.5 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <span>搜索文件…</span>
-      <kbd>Ctrl</kbd><kbd>P</kbd>
     </button>
 
     <div class="titlebar-actions">
@@ -68,6 +67,10 @@
       <div class="tabbar" id="tabbar">
         <div class="tabs" id="tabs"></div>
         <div class="tabbar-right">
+          <div class="path-tools" id="path-tools">
+            <button class="icon-btn" data-act="print" title="打印 (Ctrl+Alt+P)" data-icon="printer"></button>
+            <button class="icon-btn" data-act="refresh" title="重新加载 (Ctrl+R)" data-icon="refresh"></button>
+          </div>
           <div class="mode-seg" id="mode-seg" role="tablist">
             <button class="mode-btn is-active" data-mode="preview" title="预览 (Ctrl+Shift+V)">
               <svg viewBox="0 0 24 24" width="14" height="14"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
@@ -81,17 +84,6 @@
             </button>
           </div>
           <button class="icon-btn" id="btn-new-tab" title="新建文件 (Ctrl+N)" data-icon="plus"></button>
-        </div>
-      </div>
-
-      <div class="pathbar" id="pathbar">
-        <div class="crumbs" id="crumbs"></div>
-        <div class="render-tools" id="render-tools"></div>
-        <div class="source-tools" id="source-tools"></div>
-        <div class="path-tools" id="path-tools">
-          <button class="icon-btn" data-act="print" title="打印 (Ctrl+Alt+P)" data-icon="printer"></button>
-          <button class="icon-btn" data-act="refresh" title="重新加载 (Ctrl+R)" data-icon="refresh"></button>
-          <button class="icon-btn" data-act="close" title="关闭标签 (Ctrl+W)" data-icon="close"></button>
         </div>
       </div>
 

@@ -101,11 +101,7 @@ export async function initEditor(container, callbacks) {
     document.head.append(link);
   }
 
-  head = el('div', { class: 'source-head' });
   wrapEl = el('div', { class: 'source-wrap' });
-  const sourceToolsHost = document.getElementById('source-tools');
-  if (sourceToolsHost) sourceToolsHost.append(head);
-  else host.append(head);
   host.append(wrapEl);
 
   cm = window.CodeMirror(wrapEl, {
@@ -188,6 +184,10 @@ export function applySettings() {
 
 export async function attachTab(tab) {
   if (!cm || !tab) return;
+  // The scroll debounce below can lose a fast tab switch; snapshot the editor
+  // we are leaving synchronously so each source tab reopens at its own line.
+  const leaving = state.tabs.find((t) => t.id === currentTabId);
+  if (leaving && leaving.id !== tab.id) leaving.previewState.sourceScroll = cm.getScrollInfo().top;
   currentTabId = tab.id;
   if (!tab.doc && tab.meta) {
     tab.doc = window.CodeMirror.Doc(tab.meta.content ?? '', null);
@@ -215,26 +215,13 @@ export async function attachTab(tab) {
   if (findState.open && findState.query) setTimeout(() => collectMatches(false), 80);
 }
 
-function renderHead(tab) {
+function renderHead() {
+  // The source toolbar only ever held the automatic-wrap toggle. Wrapping is
+  // now a setting (settings → 自动换行), so the editor no longer renders a
+  // toolbar row above the code.
   if (!head) return;
-  // The source editor toolbar keeps only the one control that is not already
-  // available elsewhere: the wrap toggle. The language chip ("plain"/"python")
-  // and the encoding text ("utf8") duplicated information already shown in the
-  // status bar and added noise to the path bar.
   head.innerHTML = '';
-  head.append(
-    el('button', {
-      class: `btn btn-sm${state.settings.wordWrap ? ' is-on' : ''}`,
-      html: `${icon('wrap')}<span>换行</span>`,
-      title: '自动换行',
-      onclick: (e) => {
-        state.settings.wordWrap = !state.settings.wordWrap;
-        cm.setOption('lineWrapping', state.settings.wordWrap);
-        e.currentTarget.classList.toggle('is-on', state.settings.wordWrap);
-        hooks.onSettings?.({ wordWrap: state.settings.wordWrap });
-      },
-    }),
-  );
+  head.hidden = true;
 }
 
 export function getValue() { return cm ? cm.getValue() : ''; }

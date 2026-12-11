@@ -11,3 +11,8 @@ userdata/
 .DS_Store
 Thumbs.db
 backup/
+native/target/
+native/.build-temp/
+native/webview-probe/target/
+native/webview-probe/.build-temp/
+native/webview-probe/wv2-data/

@@ -495,12 +495,17 @@ async function installUpdate() {
 
 function renderUpdateSection(group) {
   const badge = el('span', { class: 'update-badge', text: 'v—' });
-  const hint = el('span', { class: 'update-hint', text: '检查是否有新版本' });
+  // The version hint used to sit beside the badge and wrapped onto a second
+  // line in the narrow settings column. Its state text is redundant: the
+  // button already says "检查更新"/"检查中…"/"下载中…", and the status line
+  // below reports the result.
+  const hint = el('span', { class: 'update-hint', text: '' });
+  hint.hidden = true;
   const btn = el('button', { class: 'btn', text: '检查更新' });
   const status = el('div', { class: 'update-status', text: '' });
   group.append(el('div', { class: 'update-box' },
     el('div', { class: 'update-head' },
-      el('div', { class: 'update-line' }, badge, hint),
+      el('div', { class: 'update-line' }, badge),
       btn),
     status));
   updateRefs = { badge, hint, btn, status };

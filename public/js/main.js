@@ -150,7 +150,6 @@ async function boot() {
   syncActivityBar();
   renderWelcome();
   renderTabs();
-  renderCrumbs(null);
   renderStatus(null);
   dom.welcome.classList.add('is-visible');
 
@@ -205,7 +204,7 @@ async function boot() {
 function cacheDom() {
   const ids = ['app', 'omnibox', 'btn-open-folder', 'btn-theme', 'btn-shortcuts', 'btn-settings',
     'activitybar', 'sidebar', 'sidebar-title', 'sidebar-actions', 'sidebar-body', 'sidebar-foot', 'splitter-sidebar',
-    'workspace', 'tabbar', 'tabs', 'mode-seg', 'btn-new-tab', 'pathbar', 'crumbs', 'path-tools', 'viewport',
+    'workspace', 'tabbar', 'tabs', 'mode-seg', 'btn-new-tab', 'path-tools', 'viewport',
     'pane-preview', 'splitter-pane', 'pane-source', 'welcome', 'statusbar', 'scrim', 'palette', 'ctxmenu', 'toasts', 'modal-root', 'dropveil'];
   for (const id of ids) dom[id.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = document.getElementById(id);
 }
@@ -907,9 +906,11 @@ async function openLocalFile(file) {
 
 /* ============================================================ activate / mode */
 function activate(tab) {
+  // Snapshot the outgoing preview before the layout flips to the incoming tab:
+  // hiding the preview pane first would zero its scroller.
+  preview.saveScroll();
   lastActivatedId = tab ? tab.id : null;
   renderTabs();
-  renderCrumbs(tab);
   dom.welcome.classList.toggle('is-visible', !tab);
   dom.viewport.dataset.mode = tab ? tab.mode : 'preview';
   syncModeSeg(tab);
@@ -944,6 +945,9 @@ function setMode(mode) {
     return;
   }
   if (tab.mode === mode) { if (mode !== 'preview') editor.focus(); return; }
+  // Leaving preview (preview -> source) hides the pane; remember the position
+  // while the scroller still has a real height.
+  preview.saveScroll();
   tab.mode = mode;
   dom.viewport.dataset.mode = mode;
   syncModeSeg(tab);
@@ -995,42 +999,6 @@ function syncPathTools(tab) {
 }
 
 /* ============================================================ chrome */
-function renderCrumbs(tab) {
-  dom.crumbs.innerHTML = '';
-  if (!tab) {
-    dom.crumbs.append(el('span', { class: 'crumb is-last', text: '未打开文件' }));
-    return;
-  }
-  if (!tab.path) {
-    dom.crumbs.append(
-      el('span', { class: 'crumb', html: `${icon('download')}<span>拖入的文件</span>` }),
-      el('span', { class: 'crumb-sep', html: icon('chevron-right') }),
-      el('span', { class: 'crumb is-last', text: tab.name }),
-    );
-    return;
-  }
-  const parts = pathParts(tab.path);
-  parts.forEach((part, i) => {
-    const last = i === parts.length - 1;
-    const k = last ? fileKind(tab.name, tab.ext) : null;
-    const node = el('button', {
-      class: `crumb${last ? ' is-last' : ''}`,
-      title: part.path,
-      onclick: () => {
-        if (last) return;
-        ctxMenuForFolder(part.path);
-      },
-      oncontextmenu: (e) => { e.preventDefault(); last ? entryMenuForTab(e, tab) : ctxMenuForFolder(part.path, e); },
-    },
-      last ? el('span', { class: 'node-ico', style: { color: k.color, width: '13px', height: '13px' }, html: icon(k.icon) }) : null,
-      el('span', { text: part.name }),
-    );
-    dom.crumbs.append(node);
-    if (!last) dom.crumbs.append(el('span', { class: 'crumb-sep', html: icon('chevron-right') }));
-  });
-  requestAnimationFrame(() => { dom.crumbs.scrollLeft = dom.crumbs.scrollWidth; });
-}
-
 function ctxMenuForFolder(p, e) {
   const x = e?.clientX ?? 200;
   const y = e?.clientY ?? 120;
@@ -1051,68 +1019,45 @@ function entryMenuForTab(e, tab) {
 function renderStatus(tab) {
   const sb = dom.statusbar;
   sb.innerHTML = '';
-  const item = (iconName, text, opts = {}) => el('div', {
-    class: `sb-item${opts.btn ? ' is-btn' : ''}${opts.tone ? ` is-${opts.tone}` : ''}${opts.cls ? ` ${opts.cls}` : ''}`,
-    title: opts.title || '',
-    ...(opts.onclick ? { onclick: opts.onclick } : {}),
-  }, iconName ? el('span', { html: icon(iconName), style: { display: 'grid', placeItems: 'center' } }) : null, el('span', { text }));
-
   if (!tab) {
     sb.append(
-      el('div', { class: 'sb-item' }, el('span', { class: 'sb-dot' }), el('span', { text: '本地服务已连接' })),
+      el('div', { class: 'sb-path', text: 'FileMeow' }),
       el('div', { class: 'sb-spacer' }),
-      item('keyboard', '快捷键', { btn: true, onclick: showShortcuts }),
-      item('info', `FileMeow ${state.boot?.version || ''}`),
+      el('div', { class: 'sb-item', text: `v${state.boot?.version || ''}` }),
     );
     return;
   }
-  const k = fileKind(tab.name, tab.ext);
   const meta = tab.meta || {};
-  const text = tabIsText(tab);
-  const officeTab = ['xlsx', 'xlsm', 'docx', 'pptx'].includes(String(tab.ext || '').toLowerCase());
+  const path = tab.path || tab.name || '';
   sb.append(
-    el('div', { class: `sb-item${tab.dirty ? ' is-warn' : ''}` },
-      el('span', { class: `sb-dot${tab.dirty ? ' is-dirty' : ''}` }),
-      el('span', { text: tab.dirty ? '未保存' : (officeTab ? 'Office 可编辑' : (tab.readonly ? '只读' : '已同步')) })),
-    text
-      ? item(k.icon, k.label, { btn: true, title: '切换渲染方式', onclick: (e) => rendererMenu(e, tab) })
-      : item(k.icon, k.label, { title: '文件类型' }),
+    el('div', {
+      class: 'sb-path',
+      title: path,
+      text: path,
+      onclick: () => { if (tab.path) copyPath(tab.path); },
+    }),
+    el('div', { class: 'sb-spacer' }),
   );
-  if (meta.encoding) sb.append(item(null, `${meta.encoding.toUpperCase()}${meta.bom ? ' · BOM' : ''}`));
-  if (meta.size != null) sb.append(item(null, fmtBytes(meta.size)));
-  if (meta.lines) sb.append(item(null, `${meta.lines} 行`));
-  const words = tab.stats?.words ?? (tabIsText(tab) ? tab.wordCount : null);
-  if (words != null) sb.append(item(null, `${Number(words).toLocaleString()} 字`));
-  if (tab.externalChanged && isOfficeTab(tab)) {
-    // Another program wrote the file while FileMeow kept it open.  Never pop a
-    // dialog and never silently drop the on-screen copy: a quiet status chip
-    // tells the user the disk copy is newer.  Loading it is deliberately left
-    // to "close the tab and open it again" so an unguarded click cannot throw
-    // away unsaved edits in the live editor.
-    sb.append(item('refresh', '磁盘已更新', {
-      title: '文件已被其他程序修改。当前仍显示原内容；关闭此标签后重新打开即可载入磁盘上的新版本。',
-    }));
-  }
-  if (tab.mode !== 'preview' && cursorInfo.lines) {
-    sb.append(item(null, `行 ${cursorInfo.line}, 列 ${cursorInfo.ch}${cursorInfo.sel ? ` · 选中 ${cursorInfo.sel}` : ''}`, {
-      btn: true, title: '跳转到行 (Ctrl+G)',
-      onclick: () => { editor.focus(); editor.execCommand('jumpToLine'); },
-    }));
-  }
-  sb.append(el('div', { class: 'sb-spacer' }));
   if (tab.dirty) {
-    sb.append(item('save', '保存', { btn: true, tone: 'accent', title: 'Ctrl+S', onclick: () => saveActive() }));
+    sb.append(el('button', {
+      class: 'sb-item is-btn is-accent',
+      title: '保存 (Ctrl+S)',
+      text: '保存',
+      onclick: () => saveActive(),
+    }));
   }
-  if (tab.error) sb.append(item('alert', '加载失败', { tone: 'danger', btn: true, onclick: () => loadTab(tab, { force: true }) }));
-  sb.append(item('clock', meta.mtime ? fmtTime(meta.mtime) : '—', { title: '最后修改时间', cls: 'sb-opt' }));
-  if (text) {
-    sb.append(item(tab.mode === 'split' ? 'split' : tab.mode === 'source' ? 'code' : 'eye',
-      tab.mode === 'split' ? '分屏' : tab.mode === 'source' ? '源码' : '预览',
-      { btn: true, title: '切换视图', cls: 'sb-opt', onclick: () => setMode(tab.mode === 'preview' ? 'source' : tab.mode === 'source' ? 'split' : 'preview') }));
-  } else {
-    sb.append(item('eye', '预览', { title: '该文件仅支持预览', cls: 'sb-opt' }));
+  if (tab.error) {
+    sb.append(el('button', {
+      class: 'sb-item is-btn is-danger',
+      title: '重新加载',
+      text: '加载失败',
+      onclick: () => loadTab(tab, { force: true }),
+    }));
   }
-  sb.append(item('files', `${state.tabs.length} 个标签`, { btn: true, onclick: () => quick.openPalette('files') }));
+  const words = tab.stats?.words ?? (tabIsText(tab) ? tab.wordCount : null);
+  if (words != null) sb.append(el('div', { class: 'sb-item', text: `${Number(words).toLocaleString()} 字` }));
+  if (meta.lines) sb.append(el('div', { class: 'sb-item', text: `${meta.lines} 行` }));
+  if (meta.size != null) sb.append(el('div', { class: 'sb-item', text: fmtBytes(meta.size) }));
 }
 
 function rendererMenu(e, tab) {
@@ -1156,14 +1101,10 @@ function renderWelcome() {
 
   inner.append(el('div', { class: 'welcome-hero' },
     el('div', { class: 'welcome-glyph', html: '<svg viewBox="0 0 24 24"><path d="M5 3h8l6 6v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M13 3v6h6" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="11.5" cy="15" r="3.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M13.9 17.4 16.4 19.9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>' }),
-    el('div', {},
-      el('h1', { html: '把任何文件，<em>看得清清楚楚</em>' }),
-      el('p', { class: 'lede', text: 'FileMeow 是独立文件预览器。按 Ctrl+O 直接从磁盘打开任意位置的文件，右侧即时预览 Markdown、源代码、JSON、CSV、PDF、Word、Excel、PPT 等格式；需要改动时切到源码或分屏，Ctrl+S 写回原文件。所有处理都在本机完成。' }),
-      el('div', { class: 'welcome-actions' },
-        el('button', { class: 'btn btn-primary', html: `${icon('folder-plus')}<span>打开文件夹</span>`, onclick: pickFolder }),
-        el('button', { class: 'btn', html: `${icon('file')}<span>打开文件</span>`, onclick: openFileDialog }),
-        el('button', { class: 'btn', html: `${icon('search')}<span>快速打开文件</span>`, onclick: () => quick.openPalette('files') }),
-      ),
+    el('div', { class: 'welcome-actions' },
+      el('button', { class: 'btn btn-primary', html: `${icon('folder-plus')}<span>打开文件夹</span>`, onclick: pickFolder }),
+      el('button', { class: 'btn', html: `${icon('file')}<span>打开文件</span>`, onclick: openFileDialog }),
+      el('button', { class: 'btn', html: `${icon('search')}<span>快速打开文件</span>`, onclick: () => quick.openPalette('files') }),
     ),
   ));
 
@@ -2027,7 +1968,7 @@ window.__peekRenamed = (from, to) => {
     watched.add(to);
     syncWatch();
     renderTabs();
-    if (tab.id === state.activeId) { renderCrumbs(tab); renderStatus(tab); editor.attachTab(tab); }
+    if (tab.id === state.activeId) { renderStatus(tab); editor.attachTab(tab); }
     persistSession();
   }
   for (const r of state.recents) if (r.path === from) { r.path = to; r.name = baseName(to); }
