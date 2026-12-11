@@ -1,0 +1,36 @@
+[package]
+name = "filemeow"
+version = "2.0.0"
+edition = "2021"
+description = "FileMeow 2.0 - native Rust file workspace (Office engine kept separate)"
+
+[dependencies]
+eframe = { version = "0.32", default-features = false, features = ["default_fonts", "glow"] }
+syntect = { version = "5", default-features = false, features = ["default-fancy"] }
+rfd = "0.15"
+walkdir = "2"
+encoding_rs = "0.8"
+image = "0.25"
+betteroffice-docx = "0.6"
+betteroffice-xlsx = "0.6"
+docmux-transform-math = "0.6.2"
+betteroffice-pptx = "0.6"
+zip = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+pdfium-render = "0.9"
+resvg = "0.51"
+usvg = "0.51"
+tiny-skia = "0.12"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_Shell"] }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true
+
+
+
+

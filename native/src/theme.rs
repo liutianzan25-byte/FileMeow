@@ -1,0 +1,107 @@
+use eframe::egui::Color32;
+
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub bg: Color32,
+    pub bg_deep: Color32,
+    pub panel: Color32,
+    pub panel2: Color32,
+    pub raised: Color32,
+    pub overlay: Color32,
+    pub line: Color32,
+    pub line_soft: Color32,
+    pub line_hard: Color32,
+    pub txt: Color32,
+    pub txt2: Color32,
+    pub muted: Color32,
+    pub txt4: Color32,
+    pub accent: Color32,
+    pub accent_dim: Color32,
+    pub accent_ink: Color32,
+    pub blue: Color32,
+    pub amber: Color32,
+    pub green: Color32,
+    pub red: Color32,
+    pub violet: Color32,
+    pub orange: Color32,
+    pub magenta: Color32,
+    pub sel: Color32,
+    pub sel_line: Color32,
+    pub hover: Color32,
+    pub active: Color32,
+    pub code_bg: Color32,
+}
+
+fn c(r: u8, g: u8, b: u8) -> Color32 {
+    Color32::from_rgb(r, g, b)
+}
+
+fn a(r: u8, g: u8, b: u8, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(r, g, b, alpha)
+}
+
+pub fn palette(dark: bool) -> Palette {
+    if dark {
+        Palette {
+            bg: c(0x10, 0x13, 0x17),
+            bg_deep: c(0x0b, 0x0d, 0x10),
+            panel: c(0x16, 0x1a, 0x1f),
+            panel2: c(0x1b, 0x20, 0x27),
+            raised: c(0x21, 0x27, 0x30),
+            overlay: c(0x23, 0x2a, 0x33),
+            line: c(0x2a, 0x31, 0x3a),
+            line_soft: c(0x22, 0x28, 0x31),
+            line_hard: c(0x39, 0x42, 0x4e),
+            txt: c(0xe8, 0xec, 0xf2),
+            txt2: c(0xa7, 0xb1, 0xbf),
+            muted: c(0x6d, 0x77, 0x84),
+            txt4: c(0x4d, 0x55, 0x61),
+            accent: c(0x38, 0xd9, 0xc0),
+            accent_dim: c(0x1f, 0x8d, 0x7e),
+            accent_ink: c(0x06, 0x23, 0x1f),
+            blue: c(0x6e, 0xa8, 0xfe),
+            amber: c(0xf0, 0xb4, 0x29),
+            green: c(0x57, 0xd9, 0x8a),
+            red: c(0xf2, 0x68, 0x5f),
+            violet: c(0xa9, 0x8b, 0xf5),
+            orange: c(0xf2, 0x88, 0x4b),
+            magenta: c(0xe8, 0x79, 0xa6),
+            sel: a(0x38, 0xd9, 0xc0, 0x29),
+            sel_line: a(0x38, 0xd9, 0xc0, 0x61),
+            hover: a(0xff, 0xff, 0xff, 0x0b),
+            active: a(0xff, 0xff, 0xff, 0x13),
+            code_bg: c(0x0e, 0x11, 0x15),
+        }
+    } else {
+        Palette {
+            bg: c(0xf4, 0xf6, 0xf8),
+            bg_deep: c(0xe8, 0xec, 0xf1),
+            panel: c(0xff, 0xff, 0xff),
+            panel2: c(0xf7, 0xf9, 0xfb),
+            raised: c(0xee, 0xf2, 0xf6),
+            overlay: c(0xff, 0xff, 0xff),
+            line: c(0xdb, 0xe2, 0xea),
+            line_soft: c(0xe6, 0xeb, 0xf1),
+            line_hard: c(0xc3, 0xcc, 0xd7),
+            txt: c(0x16, 0x20, 0x2b),
+            txt2: c(0x4d, 0x5b, 0x6b),
+            muted: c(0x7b, 0x87, 0x94),
+            txt4: c(0xa4, 0xae, 0xb9),
+            accent: c(0x0e, 0x9c, 0x88),
+            accent_dim: c(0x0b, 0x7a, 0x6b),
+            accent_ink: c(0xff, 0xff, 0xff),
+            blue: c(0x25, 0x63, 0xeb),
+            amber: c(0xb4, 0x74, 0x0a),
+            green: c(0x1f, 0x9d, 0x55),
+            red: c(0xd6, 0x45, 0x45),
+            violet: c(0x7c, 0x5c, 0xd6),
+            orange: c(0xd1, 0x66, 0x2a),
+            magenta: c(0xc2, 0x44, 0x7a),
+            sel: a(0x0e, 0x9c, 0x88, 0x21),
+            sel_line: a(0x0e, 0x9c, 0x88, 0x6b),
+            hover: a(0x10, 0x20, 0x30, 0x0b),
+            active: a(0x10, 0x20, 0x30, 0x16),
+            code_bg: c(0xfa, 0xfb, 0xfc),
+        }
+    }
+}
