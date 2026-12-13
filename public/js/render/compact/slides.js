@@ -18,7 +18,6 @@
   const saveIcon = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 2.5h7.5L13 5v8.5H3z"/><path d="M5.5 2.5v3.5h5V2.5M5.5 13.5V9h5v4.5"/></svg>';
   const undoIcon = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 4 2.5 7.5 6 11"/><path d="M2.5 7.5H10a3.5 3.5 0 0 1 0 7H8"/></svg>';
   const redoIcon = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><path d="m10 4 3.5 3.5L10 11"/><path d="M13.5 7.5H6a3.5 3.5 0 0 0 0 7h2"/></svg>';
-  const presentIcon = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="1.7" y="2.4" width="12.6" height="8.6" rx="1.3"/><path d="M6.7 5v3.2L9.5 6.6z"/><path d="M8 11v2.6M5.3 13.6h5.4"/></svg>';
 
   /* The character commands Word puts next to B/I/U, with Word's own glyphs so the
      two bands read as one row: a text glyph for 删除线 and a brush for the format
@@ -290,22 +289,26 @@
     try { return window.screen?.isExtended === true; } catch { return false; }
   };
 
-  /** the 开始放映幻灯片 group of the 幻灯片放映 tab: 从头开始 / 从当前页 / 演示者视图 / 自定义放映 */
-  function showGroup() {
-    return groupByLabel('开始放映幻灯片') || document.querySelector('.ribbon-body .ribbon-group');
+  /** The show commands by their actual label: index-based picking broke whenever
+   *  the engine reordered or disabled a command. */
+  function showCommandLabel(kind) {
+    if (kind === SHOW_PRESENTER) return '演示者视图';
+    if (kind === SHOW_FROM_BEGINNING) return '从头开始';
+    return '从当前幻灯片开始';
   }
 
-  function waitForShowButton(index) {
+  function findShowButton(label) {
+    const buttons = [...document.querySelectorAll('.ribbon-body button')];
+    return buttons.find((b) => !b.disabled && (b.textContent || '').trim().includes(label)) || null;
+  }
+
+  function waitForShowButton(label) {
     return new Promise((resolve) => {
       const started = Date.now();
       const tick = () => {
-        // only read the band once the show tab is the rendered one: the first
-        // group of another tab would hand back an unrelated command
-        if (tabButton(SHOW_TAB)?.classList.contains('active')) {
-          const button = [...(showGroup()?.querySelectorAll('.ribbon-group-items button.rb-big') || [])][index];
-          if (button && !button.disabled) return resolve(button);
-        }
-        if (Date.now() - started > 2000) return resolve(null);
+        const button = findShowButton(label);
+        if (button) return resolve(button);
+        if (Date.now() - started > 2500) return resolve(null);
         setTimeout(tick, 40);
       };
       tick();
@@ -313,25 +316,37 @@
   }
 
   let showBusy = false;
-  async function runShowCommand(index) {
-    if (showBusy) return;
-    const tab = tabButton(SHOW_TAB);
-    if (!tab) return;
+  async function runShowCommand(kind) {
+    if (showBusy) return 'busy';
+    if (!tabButton(SHOW_TAB)) return 'no-tab';
     showBusy = true;
     const previous = document.querySelector('.ribbon-tabs > button.active');
     const previousName = previous ? (previous.textContent || '').trim() : '';
     try {
-      if (!tab.classList.contains('active')) tab.click();
-      const button = await waitForShowButton(index);
-      if (!button) {
-        showHint('放映命令不可用：请先打开一个演示文稿');
-        return;
-      }
+      // pressTab handles the collapsed/compact density and the bar highlight; a
+      // raw tab.click() leaves the band folded on some ribbon states.
+      pressTab(SHOW_TAB);
+      const button = await waitForShowButton(showCommandLabel(kind));
+      if (!button) return 'no-button';
       button.click();
+      return 'ok';
     } finally {
       showBusy = false;
       if (previousName && previousName !== SHOW_TAB) pressTab(previousName);
     }
+  }
+
+  /** resolves true once the engine mounted a show / presenter stage */
+  function waitForShow(ms) {
+    return new Promise((resolve) => {
+      const started = Date.now();
+      const tick = () => {
+        if (document.querySelector('.slideshow, .presenter')) return resolve(true);
+        if (Date.now() - started > ms) return resolve(false);
+        setTimeout(tick, 60);
+      };
+      tick();
+    });
   }
 
   function startShow(fromBeginning) {
@@ -339,10 +354,21 @@
     runShowCommand(hasSecondDisplay() ? SHOW_PRESENTER : (fromBeginning ? SHOW_FROM_BEGINNING : SHOW_FROM_CURRENT));
   }
 
-  /** Bottom-right button: always opens the presenter view, whatever the display count. */
-  function startPresenter() {
+  /**
+   * Bottom-right button: presenter view first, plain full-screen as the fallback
+   * (a single-display machine has nowhere to put the audience window, and the
+   * engine command can be unavailable while the deck is still loading). Every
+   * failure path ends in a visible hint instead of a silent no-op.
+   */
+  async function startPresenter() {
     if (document.querySelector('.slideshow, .presenter')) return;
-    runShowCommand(SHOW_PRESENTER);
+    const first = await runShowCommand(SHOW_PRESENTER);
+    if (first === 'ok' && await waitForShow(2500)) return;
+    const second = await runShowCommand(SHOW_FROM_CURRENT);
+    if (second === 'ok' && await waitForShow(2500)) return;
+    if (first === 'no-tab' || second === 'no-tab') showHint('找不到「幻灯片放映」选项卡：请确认演示文稿已加载完成');
+    else if (first === 'no-button' || second === 'no-button') showHint('放映命令不可用：请先打开一个演示文稿');
+    else showHint('放映没有启动（已尝试演示者视图与全屏放映），请稍后重试');
   }
 
   /**
@@ -1311,8 +1337,6 @@
       <button class="fp-ico" data-fp="redo" title="重做 (Ctrl+Y)" aria-label="重做">${redoIcon}</button>
       <span class="fp-sep"></span>
       ${TABS.map((t) => `<button class="fp-tab" data-fp-tab="${t}">${t}</button>`).join('')}
-      <span class="fp-sep"></span>
-      <button class="fp-ico" data-fp="present" title="放映（F5 / Shift+F5 从头）" aria-label="放映">${presentIcon}</button>
     `;
     document.body.appendChild(bar);
 
@@ -1332,7 +1356,6 @@
     bar.querySelector('[data-fp="save"]').addEventListener('click', () => { window.__fpSave(); });
     bar.querySelector('[data-fp="undo"]').addEventListener('click', () => undoButton()?.click());
     bar.querySelector('[data-fp="redo"]').addEventListener('click', () => redoButton()?.click());
-    bar.querySelector('[data-fp="present"]').addEventListener('click', () => startShow(false));
     for (const tab of bar.querySelectorAll('.fp-tab')) {
       tab.addEventListener('click', () => pressTab(tab.dataset.fpTab));
     }
