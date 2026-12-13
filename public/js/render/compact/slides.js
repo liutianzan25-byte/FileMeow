@@ -302,13 +302,19 @@
     return buttons.find((b) => !b.disabled && (b.textContent || '').trim().includes(label)) || null;
   }
 
-  function waitForShowButton(label) {
+  /** Click the command the moment a connected button with that label appears:
+   *  the band re-renders on tab switches, so holding a reference and clicking
+   *  later can hit a detached node (a silent no-op). */
+  function clickShowCommand(label) {
     return new Promise((resolve) => {
       const started = Date.now();
       const tick = () => {
         const button = findShowButton(label);
-        if (button) return resolve(button);
-        if (Date.now() - started > 2500) return resolve(null);
+        if (button && button.isConnected) {
+          button.click();
+          return resolve(true);
+        }
+        if (Date.now() - started > 2500) return resolve(false);
         setTimeout(tick, 40);
       };
       tick();
@@ -326,9 +332,8 @@
       // pressTab handles the collapsed/compact density and the bar highlight; a
       // raw tab.click() leaves the band folded on some ribbon states.
       pressTab(SHOW_TAB);
-      const button = await waitForShowButton(showCommandLabel(kind));
-      if (!button) return 'no-button';
-      button.click();
+      const clicked = await clickShowCommand(showCommandLabel(kind));
+      if (!clicked) return 'no-button';
       return 'ok';
     } finally {
       showBusy = false;
