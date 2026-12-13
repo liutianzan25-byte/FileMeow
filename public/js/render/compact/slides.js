@@ -36,11 +36,18 @@
   const saveButton = () => byAria('保存') || byText('保存');
   const undoButton = () => byAria('撤销') || byText('撤销');
   const redoButton = () => byAria('恢复') || byAria('重做') || byText('恢复') || byText('重做');
-  const nativeTabs = () => [...document.querySelectorAll('.ribbon-tabs > button')].filter((b) => {
-    if (b.classList.contains('qa-btn')) return false;
-    const label = (b.textContent || '').trim();
-    return Boolean(label) && label !== '文件';
-  });
+  const nativeTabs = () => {
+    // The engine has shipped both a flat `.ribbon-tabs > button` row and a wrapped
+    // one; accept either instead of depending on the direct-child structure.
+    const direct = [...document.querySelectorAll('.ribbon-tabs > button')];
+    const any = [...document.querySelectorAll('.ribbon-tab')];
+    const list = direct.length ? direct : any;
+    return list.filter((b) => {
+      if (b.classList.contains('qa-btn')) return false;
+      const label = (b.textContent || '').trim();
+      return Boolean(label) && label !== '文件';
+    });
+  };
   const tabButton = (name) => nativeTabs().find((b) => (b.textContent || '').trim() === name) || null;
 
   function injectCss() {
@@ -359,11 +366,42 @@
     runShowCommand(hasSecondDisplay() ? SHOW_PRESENTER : (fromBeginning ? SHOW_FROM_BEGINNING : SHOW_FROM_CURRENT));
   }
 
+  /** Last resort when the ribbon cannot be driven: let the engine's own F5
+   *  handler start the show (our capture handler ignores a single display). */
+  function pressF5() {
+    try {
+      const event = new KeyboardEvent('keydown', {
+        key: 'F5', code: 'F5', keyCode: 116, which: 116, bubbles: true, cancelable: true,
+      });
+      document.body.dispatchEvent(event);
+    } catch { /* older engine */ }
+  }
+
   /**
-   * Bottom-right button: presenter view first, plain full-screen as the fallback
-   * (a single-display machine has nowhere to put the audience window, and the
-   * engine command can be unavailable while the deck is still loading). Every
-   * failure path ends in a visible hint instead of a silent no-op.
+   * Call a Ribbon prop through React's fiber data. The ribbon tab row is not
+   * always present (collapsed layouts, narrow widths), but the mounted Ribbon
+   * component still carries `onPresenterView` / `onSlideShow` props.
+   */
+  function invokeRibbonProp(propName, arg) {
+    const el = document.querySelector('.ribbon') || document.querySelector('.ribbon-collapsible');
+    if (!el) return false;
+    const key = Object.keys(el).find((k) => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'));
+    if (!key) return false;
+    let fiber = el[key];
+    for (let i = 0; fiber && i < 40; i++) {
+      const props = fiber.memoizedProps;
+      if (props && typeof props[propName] === 'function') {
+        try { props[propName](arg); return true; } catch { return false; }
+      }
+      fiber = fiber.return;
+    }
+    return false;
+  }
+
+  /**
+   * Bottom-right button: presenter view first, then the plain full-screen show,
+   * then the component prop, then the engine's own F5. Every failure path ends in
+   * a visible hint with the number and names of the ribbon tabs actually mounted.
    */
   async function startPresenter() {
     if (document.querySelector('.slideshow, .presenter')) return;
@@ -371,9 +409,13 @@
     if (first === 'ok' && await waitForShow(2500)) return;
     const second = await runShowCommand(SHOW_FROM_CURRENT);
     if (second === 'ok' && await waitForShow(2500)) return;
-    if (first === 'no-tab' || second === 'no-tab') showHint('找不到「幻灯片放映」选项卡：请确认演示文稿已加载完成');
-    else if (first === 'no-button' || second === 'no-button') showHint('放映命令不可用：请先打开一个演示文稿');
-    else showHint('放映没有启动（已尝试演示者视图与全屏放映），请稍后重试');
+    if (invokeRibbonProp('onPresenterView', true) && await waitForShow(2500)) return;
+    if (invokeRibbonProp('onSlideShow', false) && await waitForShow(2500)) return;
+    pressF5();
+    if (await waitForShow(2000)) return;
+    const tabs = nativeTabs();
+    const names = tabs.map((b) => (b.textContent || '').trim()).slice(0, 8).join('/');
+    showHint('放映没有启动。诊断：选项卡 ' + tabs.length + ' 个' + (names ? '（' + names + '）' : '（未找到）'));
   }
 
   /**
