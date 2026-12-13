@@ -1,5 +1,12 @@
 import { el, esc, fmtBytes, loadScript, clamp } from '../util.js';
 import { icon } from '../icons.js';
+import { pickPagesToRelease } from './budget.js';
+
+// A live PDF page is a canvas at device-pixel resolution plus a text layer, so
+// it costs 5-10 MB.  The preview keeps the pages around the reader live and
+// drops the rest: scrolling a 100-page document end to end must not grow the
+// renderer by hundreds of megabytes.
+const PDF_LIVE_PAGES = 6;
 
 /* ============================================================ pdf */
 export async function renderPdf(ctx) {
@@ -24,7 +31,10 @@ export async function renderPdf(ctx) {
   let scale = 1.2;
   let fitMode = 'width';
   const pages = [];
-  const rendered = new Set();
+  // Page numbers that currently own a canvas, oldest first.
+  const liveOrder = [];
+  const live = new Set();
+  const pendingPages = new Set();
 
   const pageLabel = el('span', { class: 'tb-label' });
   const pageInput = el('input', {
@@ -33,9 +43,38 @@ export async function renderPdf(ctx) {
     onchange: (e) => goTo(clamp(Number(e.target.value) || 1, 1, total)),
   });
 
+  /** Drop one page's canvas and text layer, keeping its size so the scroll
+   *  position does not jump.  The page re-renders when it scrolls back in. */
+  function releasePage(i) {
+    if (!live.has(i) || pendingPages.has(i)) return;
+    live.delete(i);
+    const at = liveOrder.indexOf(i);
+    if (at >= 0) liveOrder.splice(at, 1);
+    const holder = pages[i - 1];
+    if (!holder) return;
+    const canvas = holder.querySelector('canvas');
+    if (canvas) { canvas.width = 0; canvas.height = 0; } // free the backing store now
+    holder.innerHTML = '';
+    holder.classList.add('is-loading');
+    holder.append(el('div', { class: 'spinner' }));
+  }
+
+  /** Keep only the pages around `anchor` live. A page that is still on screen is
+   *  never dropped, even when that leaves the budget slightly over. */
+  function trimPages(anchor) {
+    const view = body.getBoundingClientRect();
+    const doomed = pickPagesToRelease(liveOrder, anchor, PDF_LIVE_PAGES, 1).filter((i) => {
+      const holder = pages[i - 1];
+      if (!holder) return true;
+      const r = holder.getBoundingClientRect();
+      return r.bottom < view.top || r.top > view.bottom;
+    });
+    for (const p of doomed) releasePage(p);
+  }
+
   async function renderPage(i) {
-    if (rendered.has(i) || ctx.signal.aborted) return;
-    rendered.add(i);
+    if (!pages[i - 1] || live.has(i) || pendingPages.has(i) || ctx.signal.aborted) return;
+    pendingPages.add(i);
     const holder = pages[i - 1];
     try {
       const page = await doc.getPage(i);
@@ -76,9 +115,14 @@ export async function renderPdf(ctx) {
       holder.dataset.w = String(base.width);
       holder.dataset.h = String(base.height);
       page.cleanup();
+      live.add(i);
+      liveOrder.push(i);
+      trimPages(i);
     } catch (err) {
       holder.classList.remove('is-loading');
       holder.innerHTML = `<div style="padding:30px;color:var(--red);font-size:12px">第 ${i} 页渲染失败：${esc(err.message)}</div>`;
+    } finally {
+      pendingPages.delete(i);
     }
   }
 
@@ -110,7 +154,7 @@ export async function renderPdf(ctx) {
   }
 
   async function rescaleAll() {
-    rendered.clear();
+    for (const idx of liveOrder.slice()) releasePage(idx);
     for (let i = 1; i <= total; i++) {
       const holder = pages[i - 1];
       const w = Number(holder.dataset.w || 620);
@@ -163,7 +207,22 @@ export async function renderPdf(ctx) {
   return {
     outline: Array.from({ length: Math.min(total, 200) }, (_, i) => ({ level: 1, text: `第 ${i + 1} 页`, kind: 'key', page: i + 1 })),
     goTo,
-    dispose() { io.disconnect(); ro.disconnect(); clearTimeout(resizeTimer); doc.destroy(); },
+    dispose() {
+      io.disconnect();
+      ro.disconnect();
+      clearTimeout(resizeTimer);
+      // Release the canvases explicitly: removing the pane drops the DOM but a
+      // canvas keeps its backing store until the GC runs, which on a long
+      // document means a few hundred MB lingering after the tab is closed.
+      for (const holder of pages) {
+        const canvas = holder.querySelector('canvas');
+        if (canvas) { canvas.width = 0; canvas.height = 0; }
+      }
+      liveOrder.length = 0;
+      live.clear();
+      pendingPages.clear();
+      doc.destroy();
+    },
   };
 }
 

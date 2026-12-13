@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, shell, dialog, screen, webContents, net } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, shell, dialog, screen, webContents, net, protocol } = require('electron');
 // The bundled Office hosts are a large prebuilt Apache-2.0 runtime that is not
 // checked into the source repository (see README). Keep the rest of the app
 // usable when it has not been downloaded yet.
@@ -17,6 +17,20 @@ const USER_DATA = process.env.PEEK_USER_DATA_DIR || path.join(ROOT, 'userdata');
 app.setPath('userData', USER_DATA);
 app.setPath('sessionData', USER_DATA);
 app.setName('FileMeow');
+
+// Settings → 内存 can ask the main and renderer processes for a real collection
+// cycle; without this flag `gc` is undefined and releasing memory would only be
+// a hint to Chromium. Must be set before the app is ready.
+app.commandLine.appendSwitch('js-flags', '--expose-gc');
+
+// A slide show's audience window is opened by the Office host on
+// genoffice-app://slides/index.html?mode=audience. FileMeow loads the editor
+// renderers straight from disk, so nothing answers that scheme until
+// registerOfficeRendererScheme() maps it back onto office/renderer. The
+// privileges must be declared before the app is ready.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'genoffice-app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+]);
 
 // ---------------------------------------------------------------- app state
 // FileMeow used to own a single `win` global. Tearing a tab out creates extra
@@ -646,6 +660,32 @@ function configureWindow(win, { detached = false } = {}) {
   });
 
   if (!detached) win.once('ready-to-show', () => { if (!win.isDestroyed()) win.show(); });
+}
+
+// The Office host serves its renderers from genoffice-app://<kind>/…, while
+// FileMeow opens the editors with a file:// URL of office/renderer/<kind>.html.
+// The audience window of a slide show is created by the host itself, so it
+// still asks for the scheme: answer it from the same directory.
+const OFFICE_RENDERER_DIR = path.join(ROOT, 'office', 'renderer');
+const OFFICE_RENDERER_KINDS = new Set(['slides', 'word', 'sheets']);
+
+function registerOfficeRendererScheme() {
+  protocol.handle('genoffice-app', async (request) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
+    let url;
+    try { url = new URL(request.url); } catch { return new Response(null, { status: 400 }); }
+    if (!OFFICE_RENDERER_KINDS.has(url.hostname)) return new Response(null, { status: 404 });
+    let rel;
+    try {
+      rel = url.pathname === '/index.html'
+        ? `${url.hostname}.html`
+        : decodeURIComponent(url.pathname).replace(/^\/+/, '');
+    } catch { return new Response(null, { status: 400 }); }
+    const file = path.resolve(OFFICE_RENDERER_DIR, rel);
+    if (!file.startsWith(OFFICE_RENDERER_DIR + path.sep)) return new Response(null, { status: 403 });
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return new Response(null, { status: 404 });
+    return net.fetch(pathToFileURL(file).href);
+  });
 }
 
 // The bundled office host setup only wires the first window (it short-circuits
@@ -1340,6 +1380,48 @@ ipcMain.handle('peek:app-version', () => ({
   platform: process.platform,
 }));
 
+// ---------------------------------------------------------------- memory
+// One place that reports what the whole app costs. Task Manager groups these
+// processes, but only per-window numbers tell you whether the renderer, an
+// embedded Office editor or the GPU process is the one growing.
+function memorySnapshot() {
+  const processes = app.getAppMetrics().map((metric) => {
+    const mem = metric.memory || {};
+    return {
+      pid: metric.pid,
+      type: metric.type,
+      name: metric.name || '',
+      workingSetMB: Math.round((mem.workingSetSize || 0) / 1024),
+      privateMB: Math.round((mem.privateBytes || 0) / 1024),
+      cpuPercent: Math.round((metric.cpu?.percentCPUUsage || 0) * 10) / 10,
+    };
+  });
+  return {
+    totalMB: processes.reduce((sum, entry) => sum + entry.workingSetMB, 0),
+    // Working set counts shared pages (and shrinks when Windows trims an idle
+    // process), so it reads far lower than what the app really holds. Private
+    // bytes is the number that only goes down when memory is actually returned.
+    totalPrivateMB: processes.reduce((sum, entry) => sum + entry.privateMB, 0),
+    // Whether the window is composited by the GPU or in software: it explains
+    // the GPU process row, and it is what 省内存模式 changes.
+    gpuCompositing: (() => {
+      try { return String(app.getGPUFeatureStatus()['gpu_compositing'] || ''); } catch { return ''; }
+    })(),
+    processes,
+    mainHeapMB: Math.round(process.memoryUsage().heapUsed / 1048576),
+    uptimeSec: Math.round(process.uptime()),
+  };
+}
+
+ipcMain.handle('peek:memory', () => memorySnapshot());
+
+ipcMain.handle('peek:gc', async () => {
+  try { globalThis.gc?.(); } catch { /* --expose-gc unavailable */ }
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  try { globalThis.gc?.(); } catch { /* --expose-gc unavailable */ }
+  return memorySnapshot();
+});
+
 ipcMain.handle('peek:update-check', async () => {
   const info = await fetchLatestRelease();
   if (info.ok) lastRelease = info;
@@ -1485,6 +1567,7 @@ app.on('will-quit', () => {
 // ---------------------------------------------------------------- lifecycle
 if (hasSingleInstanceLock) {
   app.whenReady().then(async () => {
+    registerOfficeRendererScheme();
     if (!process.env.PEEK_DISABLE_MENU) buildMenu();
     await ensureMainWindow();
   }).catch((err) => {

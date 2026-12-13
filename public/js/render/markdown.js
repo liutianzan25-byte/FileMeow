@@ -37,12 +37,10 @@ export async function renderMarkdown(ctx) {
   const { container, text, settings } = ctx;
   const { meta: fm, body } = splitFrontmatter(text || '');
 
-  const toolbar = el('div', { class: 'pane-toolbar' });
   const scroll = el('div', { class: 'viewer-body' });
   const article = el('article', { class: 'md-body' });
-  const drawer = el('aside', { class: 'md-toc-drawer', hidden: true });
-  scroll.append(article, drawer);
-  container.append(el('div', { class: 'viewer' }, toolbar, scroll));
+  scroll.append(article);
+  container.append(el('div', { class: 'viewer' }, scroll));
 
   article.style.setProperty('--md-fs', `${settings.fontSize}px`);
   article.style.maxWidth = `${settings.mdWidth}px`;
@@ -197,51 +195,6 @@ export async function renderMarkdown(ctx) {
     });
   });
 
-  /* ---------------------------------------------------------- toolbar */
-  let tocOpen = false;
-  const tocBtn = el('button', {
-    class: 'btn btn-sm', html: `${icon('outline')}<span>目录</span>`,
-    onclick: () => {
-      tocOpen = !tocOpen;
-      drawer.hidden = !tocOpen;
-      tocBtn.classList.toggle('is-on', tocOpen);
-      article.style.marginRight = tocOpen ? '236px' : '';
-    },
-  });
-  if (!outline.length) tocBtn.disabled = true;
-
-  toolbar.append(tocBtn);
-
-  /* ---------------------------------------------------------- toc drawer */
-  if (outline.length) {
-    drawer.append(el('div', { class: 'md-toc-title', text: '目录' }));
-    const list = el('div', { class: 'md-toc-list' });
-    outline.forEach((o) => {
-      list.append(el('button', {
-        class: `md-toc-item lv-${o.level}`,
-        text: o.text,
-        title: o.text,
-        onclick: () => {
-          article.querySelector(`#${CSS.escape(o.id)}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        },
-      }));
-    });
-    drawer.append(list);
-  }
-
-  /* ---------------------------------------------------------- scroll spy */
-  const spy = () => {
-    if (!tocOpen) return;
-    const top = scroll.scrollTop + 90;
-    let current = null;
-    for (const o of outline) {
-      const node = article.querySelector(`#${CSS.escape(o.id)}`);
-      if (node && node.offsetTop <= top) current = o.id;
-    }
-    drawer.querySelectorAll('.md-toc-item').forEach((n, i) => n.classList.toggle('is-active', outline[i]?.id === current));
-  };
-  scroll.addEventListener('scroll', spy, { passive: true });
-
   await Promise.all(codeJobs);
   if (ctx.signal.aborted) return { dispose() {} };
 
@@ -254,7 +207,7 @@ export async function renderMarkdown(ctx) {
     outline,
     scrollTop: () => scroll.scrollTop,
     restoreScroll: (v) => { scroll.scrollTop = v; },
-    dispose() { scroll.removeEventListener('scroll', spy); },
+    dispose() {},
     focusSearch: null,
   };
 }

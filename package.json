@@ -1,6 +1,6 @@
 {
   "name": "qoder-file-meow",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "description": "Standalone file preview & light editor extracted from the Qoder preview panel",
   "type": "module",
@@ -12,6 +12,7 @@
     "start": "node server/index.js",
     "desktop": "electron .",
     "test:ui": "electron scripts/ui-test.cjs",
+    "test:memory": "node scripts/test-memory-budget.mjs",
     "dist": "node scripts/build-portable.mjs",
     "installer": "node scripts/build-installer.mjs"
   },
@@ -28,6 +29,8 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
-    "electron": "^45.4.1"
+    "@bitclub.ai/opendesk-office": "0.3.9",
+    "electron": "^45.4.1",
+    "vite": "^7.3.8"
   }
 }

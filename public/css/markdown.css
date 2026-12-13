@@ -226,44 +226,8 @@ html[data-theme="light"] .md-body pre { background: #f7f9fb; }
 }
 .md-frontmatter b { color: var(--amber); font-weight: 600; }
 
-.md-toc-float {
-  position: sticky; top: 0; float: right;
-  width: 210px; margin: 0 0 16px 24px;
-  padding: 11px 12px; border-radius: var(--r-md);
-  border: 1px solid var(--line); background: var(--surface);
-  font-size: 11.5px; max-height: 60vh; overflow: auto;
-}
-@media (max-width: 1100px) { .md-toc-float { display: none; } }
-
-.md-toc-drawer {
-  position: absolute; top: 12px; right: 12px; bottom: 12px;
-  width: 224px; overflow: auto; z-index: 5;
-  padding: 10px 8px 14px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--line);
-  background: var(--surface);
-  box-shadow: var(--shadow-2);
-  animation: fadeUp .2s var(--ease) both;
-}
-.md-toc-title {
-  font-size: 10.5px; font-weight: 650; letter-spacing: .9px; text-transform: uppercase;
-  color: var(--txt-4); padding: 2px 8px 8px;
-}
-.md-toc-list { display: flex; flex-direction: column; gap: 1px; }
-.md-toc-item {
-  display: block; width: 100%; text-align: left;
-  padding: 4px 8px; border-radius: 4px;
-  font-size: 11.8px; color: var(--txt-2); line-height: 1.5;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  border-left: 2px solid transparent;
-  transition: background .13s var(--ease), color .13s var(--ease);
-}
-.md-toc-item:hover { background: var(--hover); color: var(--txt); }
-.md-toc-item.is-active { background: var(--sel); color: var(--accent); border-left-color: var(--accent); }
-.md-toc-item.lv-1 { font-weight: 640; color: var(--txt); }
-.md-toc-item.lv-2 { padding-left: 14px; }
-.md-toc-item.lv-3 { padding-left: 24px; color: var(--txt-3); }
-.md-toc-item.lv-4, .md-toc-item.lv-5, .md-toc-item.lv-6 { padding-left: 34px; color: var(--txt-3); font-size: 11.2px; }
+/* The old 目录 drawer/float rules are gone: the markdown TOC duplicated the
+   outline panel and was removed together with its toolbar row. */
 .btn.is-on { border-color: var(--sel-line); background: var(--sel); color: var(--accent); }
 
 /* ==================================================== code / text view */

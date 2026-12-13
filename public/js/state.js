@@ -60,6 +60,10 @@ export function makeTab(props) {
     error: null,
     origin: 'fs',
     localFile: null,
+    // Counters that let the renderer refresh tab.meta.content only when the
+    // editor buffer actually changed (see preview.renderActive).
+    textVersion: 0,
+    syncedVersion: 0,
     previewState: {},
     savedAt: 0,
     ...props,

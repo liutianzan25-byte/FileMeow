@@ -447,6 +447,13 @@ body.is-resizing * { pointer-events: none !important; }
 .tab.is-active::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--bg);
 }
+/* A file that was moved/deleted while open: no popup, just a struck-through name. */
+.tab.is-missing .tab-name {
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  opacity: .6;
+}
+.tab.is-missing .tab-icon { opacity: .45; }
 
 /* tab drag / tear-off ---------------------------------------------------- */
 /* The original tab stays in the flex flow as the dashed drop slot; the lifted

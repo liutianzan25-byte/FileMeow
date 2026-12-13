@@ -9,6 +9,7 @@
  */
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import { stripOfficeLocales } from './strip-office-locales.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,12 +37,31 @@ const exeSrc = path.join(appDir, 'electron.exe');
 const exeDst = path.join(appDir, 'FileMeowApp.exe');
 if (fs.existsSync(exeSrc)) await fsp.rename(exeSrc, exeDst);
 
+// Chromium ships a UI locale pack per language (~49 MB together). FileMeow's
+// chrome is Chinese and Chromium falls back to en-US for anything else, so only
+// those two ship: keeping the rest added 10% to the installed size for nothing.
+const KEEP_LOCALES = new Set(['zh-CN.pak', 'en-US.pak']);
+const localesDir = path.join(appDir, 'locales');
+let dropped = 0;
+for (const name of await fsp.readdir(localesDir).catch(() => [])) {
+  if (KEEP_LOCALES.has(name)) continue;
+  await fsp.rm(path.join(localesDir, name), { force: true });
+  dropped++;
+}
+if (dropped) step(`裁剪 ${dropped} 个未使用的语言包`);
+
 step('复制应用资源');
 const appResources = path.join(appDir, 'resources', 'app');
 await fsp.mkdir(appResources, { recursive: true });
 for (const entry of ['package.json', 'electron', 'server', 'public', 'office', 'templates']) {
   await fsp.cp(path.join(root, entry), path.join(appResources, entry), { recursive: true });
 }
+// Only zh + en Office locale chunks ship; the other 184 cost ~9 MB for nothing.
+const stripped = stripOfficeLocales(path.join(appResources, 'office', 'renderer', 'assets'));
+if (stripped.removed) {
+  console.log('  office locales: removed ' + stripped.removed + ' chunks (' + (stripped.bytes / 1048576).toFixed(1) + ' MB)');
+}
+
 // Per-file-type Explorer icons live next to the launcher so the installer can
 // register a distinct DefaultIcon for each type family.
 await fsp.cp(path.join(root, 'icons'), path.join(appDir, 'icons'), { recursive: true });

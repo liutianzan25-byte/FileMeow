@@ -18,13 +18,12 @@
   const saveIcon = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 2.5h7.5L13 5v8.5H3z"/><path d="M5.5 2.5v3.5h5V2.5M5.5 13.5V9h5v4.5"/></svg>';
   const undoIcon = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 4 2.5 7.5 6 11"/><path d="M2.5 7.5H10a3.5 3.5 0 0 1 0 7H8"/></svg>';
   const redoIcon = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><path d="m10 4 3.5 3.5L10 11"/><path d="M13.5 7.5H6a3.5 3.5 0 0 0 0 7h2"/></svg>';
+  const presentIcon = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="1.7" y="2.4" width="12.6" height="8.6" rx="1.3"/><path d="M6.7 5v3.2L9.5 6.6z"/><path d="M8 11v2.6M5.3 13.6h5.4"/></svg>';
 
   /* The character commands Word puts next to B/I/U, with Word's own glyphs so the
-     two bands read as one row: text glyphs for 删除线 / 上标 / 下标 and a brush for
-     the format painter. */
+     two bands read as one row: a text glyph for 删除线 and a brush for the format
+     painter. */
   const FMT_GLYPHS = {
-    sup: '<span class="fp-glyph">x<i class="fp-idx fp-sup">2</i></span>',
-    sub: '<span class="fp-glyph">x<i class="fp-idx fp-sub">2</i></span>',
     strike: '<span class="fp-glyph"><s>S</s></span>',
     // brush with a sparkle, then the eraser-with-× that clears formatting: the
     // exact shapes the Word band uses, so both apps read alike
@@ -79,6 +78,20 @@
       body.fp-presenting #fp-office-bar,
       body:has(.slideshow) #fp-office-bar,
       body:has(.presenter) #fp-office-bar { display: none !important; }
+      /* 演示者视图 entry point, fixed to the pane's bottom-right corner. The
+         injected bar hides the engine's 幻灯片放映 tab, so without a persistent
+         button the only way in was F5 with a second display attached. */
+      #fp-presenter-btn {
+        position: fixed; right: 18px; bottom: 18px; width: 38px; height: 38px;
+        border-radius: 50%; border: 1px solid var(--border, #3a3a3a);
+        background: var(--surface, #1e1e1e); color: var(--text, #e4e4e4);
+        z-index: 2147483001; display: inline-flex; align-items: center; justify-content: center;
+        cursor: pointer; box-shadow: 0 2px 10px rgba(0, 0, 0, .35); padding: 0;
+      }
+      #fp-presenter-btn:hover { background: var(--bg-hover, #2a2a2a); }
+      body.fp-presenting #fp-presenter-btn,
+      body:has(.slideshow) #fp-presenter-btn,
+      body:has(.presenter) #fp-presenter-btn { display: none !important; }
       #fp-office-bar {
         position: fixed; top: 0; left: 0; height: var(--fp-bar-h, 33px); z-index: 2147483000;
         display: flex; align-items: stretch; gap: 2px; padding: 2px 0 1px 8px; box-sizing: border-box;
@@ -150,12 +163,12 @@
       .fp-fmt-ico.on { background: var(--pressed, #e6e6e6); color: var(--accent, #185abd); }
       .fp-fmt-ico svg { width: 18px; height: 18px; }
       .fp-fmt-ico .fp-glyph { display: inline-block; line-height: 1; font: inherit; }
-      .fp-fmt-ico .fp-glyph .fp-idx { font-style: normal; font-size: 9.5px; font-weight: 700; position: relative; }
-      .fp-fmt-ico .fp-glyph .fp-sup { top: -5px; }
-      .fp-fmt-ico .fp-glyph .fp-sub { top: 3px; }
       .fp-fmt-ico .fp-glyph s { text-decoration-thickness: 1.6px; }
-      /* 上标/下标 ride together right after the 段落 block, and fold as one unit */
-      .fp-sup-wrap { display: inline-flex; align-items: center; gap: 2px; height: 30px; flex: none; }
+      /* FileMeow's Slides band has no 上标/下标: hide the engine's own pair too. */
+      .ribbon-body button[aria-label="上标"],
+      .ribbon-body button[aria-label="下标"],
+      .ribbon-body button[data-tip="上标"],
+      .ribbon-body button[data-tip="下标"] { display: none !important; }
       /* what the band keeps when everything else has been swallowed. The slot is
          always reserved (visibility, not display): the first command that folds
          swaps its own 28px for the ⋯, so it disappears alone instead of paying
@@ -262,6 +275,76 @@
     }
   }
 
+  /* ---- 放映 ---------------------------------------------------------------
+     FileMeow hides the engine's 幻灯片放映 tab, so its commands are reached by
+     rendering that tab for a moment, pressing the command, and putting the band
+     back on the tab FileMeow manages. With a second display connected the show
+     becomes 演示者视图 (notes / next slide / timer on this screen, the deck full
+     screen on the other one); otherwise it is the plain full-screen show. */
+  const SHOW_TAB = '幻灯片放映';
+  const SHOW_FROM_BEGINNING = 0;
+  const SHOW_FROM_CURRENT = 1;
+  const SHOW_PRESENTER = 2;
+
+  const hasSecondDisplay = () => {
+    try { return window.screen?.isExtended === true; } catch { return false; }
+  };
+
+  /** the 开始放映幻灯片 group of the 幻灯片放映 tab: 从头开始 / 从当前页 / 演示者视图 / 自定义放映 */
+  function showGroup() {
+    return groupByLabel('开始放映幻灯片') || document.querySelector('.ribbon-body .ribbon-group');
+  }
+
+  function waitForShowButton(index) {
+    return new Promise((resolve) => {
+      const started = Date.now();
+      const tick = () => {
+        // only read the band once the show tab is the rendered one: the first
+        // group of another tab would hand back an unrelated command
+        if (tabButton(SHOW_TAB)?.classList.contains('active')) {
+          const button = [...(showGroup()?.querySelectorAll('.ribbon-group-items button.rb-big') || [])][index];
+          if (button && !button.disabled) return resolve(button);
+        }
+        if (Date.now() - started > 2000) return resolve(null);
+        setTimeout(tick, 40);
+      };
+      tick();
+    });
+  }
+
+  let showBusy = false;
+  async function runShowCommand(index) {
+    if (showBusy) return;
+    const tab = tabButton(SHOW_TAB);
+    if (!tab) return;
+    showBusy = true;
+    const previous = document.querySelector('.ribbon-tabs > button.active');
+    const previousName = previous ? (previous.textContent || '').trim() : '';
+    try {
+      if (!tab.classList.contains('active')) tab.click();
+      const button = await waitForShowButton(index);
+      if (!button) {
+        showHint('放映命令不可用：请先打开一个演示文稿');
+        return;
+      }
+      button.click();
+    } finally {
+      showBusy = false;
+      if (previousName && previousName !== SHOW_TAB) pressTab(previousName);
+    }
+  }
+
+  function startShow(fromBeginning) {
+    if (document.querySelector('.slideshow, .presenter')) return;
+    runShowCommand(hasSecondDisplay() ? SHOW_PRESENTER : (fromBeginning ? SHOW_FROM_BEGINNING : SHOW_FROM_CURRENT));
+  }
+
+  /** Bottom-right button: always opens the presenter view, whatever the display count. */
+  function startPresenter() {
+    if (document.querySelector('.slideshow, .presenter')) return;
+    runShowCommand(SHOW_PRESENTER);
+  }
+
   /**
    * Match the FileMeow bar to the native ribbon: the measured height (it changes
    * between compact/full ribbon layouts) and the measured bar width published for
@@ -295,10 +378,9 @@
 
   /* ============================================================ folding band
      The row is laid out exactly like the Word band: 字体 字号 颜色 高亮 B I U
-     列表 段落 上标 下标 ⋯, with the same gaps and the same right-to-left ladder.
-     A narrow window sheds commands right to left — 上标/下标 always leave as one
-     pair:
-       上标+下标 → 段落 → 列表 → 清除格式 → 格式刷 → 删除线 → 下划线 → 斜体 → 加粗
+     列表 段落 ⋯, with the same gaps and the same right-to-left ladder.
+     A narrow window sheds commands right to left:
+       段落 → 列表 → 清除格式 → 格式刷 → 删除线 → 下划线 → 斜体 → 加粗
      and what is left at the narrowest width is 字体 字号 颜色 高亮 ⋯. Folding is
      an inhale into the ⋯, unfolding is a bubble out of it, and the commands that
      stay are FLIP-animated so the band closes behind the ghost. The 列表/段落
@@ -334,12 +416,9 @@
   const listBlock = () => paraBlock('列表');
   const paraBlockEl = () => paraBlock('段落');
 
-  /* the fold ladder (right → left), exactly the Word ladder: 上标/下标 → 段落
-      → 列表 → 清除格式 → 格式刷 → 删除线 → 下划线 → 斜体 → 粗体, leaving 字体
-      字号 颜色 高亮 ⋯. 上标 and 下标 are the two halves of one control and fold
-      as a single step, so the band never shows just one of them. */
+  /* the fold ladder (right → left): 段落 → 列表 → 清除格式 → 格式刷 → 删除线
+     → 下划线 → 斜体 → 粗体, leaving 字体 字号 颜色 高亮 ⋯. */
   const SLIDE_UNITS = [
-    { id: 'valign', els: () => [fmtEl('sup'), fmtEl('sub')], label: '上标/下标' },
     { id: 'para', get: () => paraBlockEl(), label: '段落' },
     { id: 'list', get: () => listBlock(), label: '列表' },
     { id: 'eraser', get: () => fmtEl('eraser'), label: '清除格式' },
@@ -351,7 +430,7 @@
   ];
   const MAX_STAGE = SLIDE_UNITS.length;
   /* a ladder step owns every element of one control: most are a single button,
-     上标/下标 is a pair, and the 插入 ladder's steps are single buttons too */
+     and the 插入 ladder's steps are single buttons too */
   const unitEls = (unit) => (unit.els ? unit.els().filter(Boolean) : [unit.get()].filter(Boolean));
 
   /* the 插入 tab has no font/paragraph groups: its whole blocks fold into the
@@ -424,7 +503,6 @@
   let moreBtn = null;
   let insertMore = null;
   let fmtWrap = null;
-  let supWrap = null;
   let bandBusy = false;
   let quietUntil = 0;
   let bandWait = 0;
@@ -458,7 +536,7 @@
         openMoreMenu(btn);
       });
     }
-    const anchor = (supWrap && supWrap.isConnected && supWrap.parentElement === items) ? supWrap : paraBlockEl();
+    const anchor = paraBlockEl();
     if (btn.parentElement !== items || btn.previousElementSibling !== anchor) {
       items.insertBefore(btn, anchor ? anchor.nextSibling : null);
     }
@@ -490,7 +568,7 @@
   }
 
   /** keep the band in Word's order:
-      字体 字号 颜色 高亮 B I U 删除线 格式刷 清除格式 列表 段落 上标 下标 ⋯
+      字体 字号 颜色 高亮 B I U 删除线 格式刷 清除格式 列表 段落 ⋯
       where 列表 / 段落 are the engine's own paragraph blocks. */
   function ensureBand() {
     if (bandBusy) return;
@@ -510,7 +588,6 @@
     if (!row || !bold || bold.parentElement !== row) {
       // 插入 tab: the band has no character-format row at all
       fmtWrap = null;
-      supWrap = null;
       moreBtn = null;
       return;
     }
@@ -545,21 +622,6 @@
     }
     fmtWrap = fw;
 
-    /* 上标 / 下标 right after the 段落 block, folding as one unit */
-    const items = paraItems();
-    if (!items) { supWrap = null; return; }
-    if (!supWrap || !supWrap.isConnected) {
-      supWrap = document.createElement('span');
-      supWrap.className = 'fp-sup-wrap';
-      supWrap.append(
-        makeFmtButton('sup', FMT_GLYPHS.sup, '上标', '上标', () => toggleVertAlign('sup')),
-        makeFmtButton('sub', FMT_GLYPHS.sub, '下标', '下标', () => toggleVertAlign('sub')),
-      );
-    }
-    const para = paraBlockEl();
-    if (para && (supWrap.parentElement !== items || supWrap.previousElementSibling !== para)) {
-      items.insertBefore(supWrap, para.nextSibling);
-    }
     ensureStartMore();
   }
 
@@ -635,8 +697,7 @@
   }
 
   /* the folded commands as menu rows, in the Word menu's order (band order,
-     left → right, paragraph blocks together, then the 上标/下标 pair as two rows
-     in one step) -------------------------------------------------------------- */
+     left → right, paragraph blocks together) --------------------------------- */
   function openMoreMenu(anchor) {
     const folded = new Set();
     for (const unit of units()) {
@@ -687,11 +748,6 @@
       if (folded.has('para') && paraBtn) {
         items.push({ label: '段落', run: () => paraBtn.click() });
       }
-    }
-    if (folded.has('valign')) {
-      if (items.length) items.push('-');
-      items.push({ label: '上标', run: () => toggleVertAlign('sup') });
-      items.push({ label: '下标', run: () => toggleVertAlign('sub') });
     }
     if (!items.length) items.push({ label: '没有可折叠的命令', run: () => {} });
     openMenuAt(anchor, items);
@@ -748,19 +804,6 @@
     setTimeout(syncFormatIcons, 120);
   }
 
-  /** 上标 / 下标: run-level only, so it edits the live text selection. The editor
-      parses <sup>/<sub> (and vertical-align) back into the engine's `baseline`. */
-  function toggleVertAlign(kind) {
-    const editor = textEditor();
-    if (!editor) {
-      showHint('双击文本框进入文字编辑后，再点' + (kind === 'sup' ? '上标' : '下标'));
-      return;
-    }
-    editor.focus();
-    document.execCommand(kind === 'sup' ? 'superscript' : 'subscript');
-    syncFormatIcons();
-  }
-
   /** 清除格式: the engine has the locale string but no ribbon command, so the
       command runs on the live text editor. removeFormat drops bold / italic /
       underline / strike / font / size / colour / highlight; unlink and the
@@ -797,15 +840,11 @@
   function syncFormatIcons() {
     const editor = textEditor();
     const strikeOn = editor ? commandState('strikeThrough') : false;
-    const supOn = editor ? commandState('superscript') : false;
-    const subOn = editor ? commandState('subscript') : false;
     const props = ribbonProps();
     const painterOn = !!props && (props.brushMode === 'once' || props.brushMode === 'continuous');
     for (const btn of document.querySelectorAll('.ribbon-body .fp-fmt-ico')) {
       let on = false;
-      if (btn.dataset.fpFmt === 'sup') on = supOn;
-      else if (btn.dataset.fpFmt === 'sub') on = subOn;
-      else if (btn.dataset.fpFmt === 'strike') on = strikeOn;
+      if (btn.dataset.fpFmt === 'strike') on = strikeOn;
       else if (btn.dataset.fpFmt === 'painter') on = painterOn;
       btn.classList.toggle('on', on);
     }
@@ -1273,12 +1312,27 @@
       <span class="fp-sep"></span>
       ${TABS.map((t) => `<button class="fp-tab" data-fp-tab="${t}">${t}</button>`).join('')}
       <span class="fp-sep"></span>
+      <button class="fp-ico" data-fp="present" title="放映（F5 / Shift+F5 从头）" aria-label="放映">${presentIcon}</button>
     `;
     document.body.appendChild(bar);
+
+    // Fixed bottom-right presenter-view button (see the CSS block above).
+    if (!document.getElementById('fp-presenter-btn')) {
+      const present = document.createElement('button');
+      present.id = 'fp-presenter-btn';
+      present.title = '演示者视图 (F5)';
+      present.setAttribute('aria-label', '演示者视图');
+      present.innerHTML = '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" '
+        + 'stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="3.5" width="15" height="9.5" rx="1.5"/>'
+        + '<path d="M7 16.5h6M10 13v3.5"/><circle cx="15.6" cy="6.4" r="1.7" fill="currentColor" stroke="none"/></svg>';
+      present.addEventListener('click', () => startPresenter());
+      document.body.appendChild(present);
+    }
 
     bar.querySelector('[data-fp="save"]').addEventListener('click', () => { window.__fpSave(); });
     bar.querySelector('[data-fp="undo"]').addEventListener('click', () => undoButton()?.click());
     bar.querySelector('[data-fp="redo"]').addEventListener('click', () => redoButton()?.click());
+    bar.querySelector('[data-fp="present"]').addEventListener('click', () => startShow(false));
     for (const tab of bar.querySelectorAll('.fp-tab')) {
       tab.addEventListener('click', () => pressTab(tab.dataset.fpTab));
     }
@@ -1305,6 +1359,19 @@
         event.stopPropagation();
         redoButton()?.click();
       }
+    }, true);
+
+    // F5 / Shift+F5 start the engine's own full-screen show on this screen; with
+    // a second display connected the show belongs on that one instead, so the
+    // key is taken over (capture phase, before the engine's window listener) and
+    // runs 演示者视图.
+    window.addEventListener('keydown', (event) => {
+      if (event.key !== 'F5' || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (!hasSecondDisplay()) return;
+      if (document.querySelector('.slideshow, .presenter')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      startShow(!event.shiftKey);
     }, true);
 
     syncActive();
@@ -1352,6 +1419,8 @@
     }, 700);
     setTimeout(() => { syncChrome(); window.dispatchEvent(new Event('resize')); }, 400);
     setTimeout(() => { syncChrome(); window.dispatchEvent(new Event('resize')); }, 1500);
+    // see word.js: reveal the engine ribbon only once FileMeow's band is ready
+    requestAnimationFrame(() => document.body.classList.add('fp-ready'));
     return true;
   }
 

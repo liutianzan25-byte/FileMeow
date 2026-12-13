@@ -31,5 +31,10 @@ export const api = {
   reveal: (p) => req('/api/reveal', { method: 'POST', body: JSON.stringify({ path: p }) }),
   watch: (paths, unwatch = []) => req('/api/watch', { method: 'POST', body: JSON.stringify({ paths, unwatch }) }),
   pickFolder: () => req('/api/pick-folder', { method: 'POST', body: '{}' }),
+  // Hosts without window.peekDesktop (WebView2 / plain browser) use the local
+  // service for the native dialogs: the C# host owns OpenFileDialog/SaveFileDialog.
+  pickFile: () => req('/api/pick-file', { method: 'POST', body: '{}' }),
+  newFile: (type) => req('/api/new-file', { method: 'POST', body: JSON.stringify({ type }) }),
+  officeTheme: (theme) => req('/api/office/theme', { method: 'POST', body: JSON.stringify({ theme }) }),
   events: () => new EventSource('/api/events'),
 };

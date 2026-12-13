@@ -74,8 +74,6 @@
      icon because a paintbrush has no letter form. They sit inline at normal
      widths and are inhaled one by one into the ⋯ as the band narrows. */
   const FMT_GLYPHS = {
-    sup: '<span class="fp-glyph">x<i class="fp-idx fp-sup">2</i></span>',
-    sub: '<span class="fp-glyph">x<i class="fp-idx fp-sub">2</i></span>',
     strike: '<span class="fp-glyph"><s>S</s></span>',
     // brush with a sparkle (the shape the user supplied) — the painter is the
     // same glyph in the Word and Slides bands
@@ -374,12 +372,15 @@
       .fp-fmt-ico.on { background: var(--pressed, #e6e6e6); color: var(--accent, #185abd); }
       .fp-fmt-ico svg { width: 18px; height: 18px; }
       /* the glyph buttons are built like the engine's own B/I/U: bold Segoe UI
-         with a small raised/lowered index and a struck capital S */
+         with a struck capital S */
       .fp-fmt-ico .fp-glyph { display: inline-block; line-height: 1; font: inherit; }
-      .fp-fmt-ico .fp-glyph .fp-idx { font-style: normal; font-size: 9.5px; font-weight: 700; position: relative; }
-      .fp-fmt-ico .fp-glyph .fp-sup { top: -5px; }
-      .fp-fmt-ico .fp-glyph .fp-sub { top: 3px; }
       .fp-fmt-ico .fp-glyph s { text-decoration-thickness: 1.6px; }
+      /* FileMeow's Word band has no 上标/下标: hide the engine's own pair too, so
+         the command cannot come back through a native ribbon re-render. */
+      .ribbon-body button[aria-label="上标"],
+      .ribbon-body button[aria-label="下标"],
+      .ribbon-body button[data-tip="上标"],
+      .ribbon-body button[data-tip="下标"] { display: none !important; }
 
       /* ---- native sizes, unified gaps -------------------------------------
          The band keeps the size the engine gave every control; FileMeow no
@@ -393,9 +394,7 @@
       .ribbon-body .rb-row { gap: 2px !important; }
       .ribbon-body .rb-drop-wrap { margin: 0 !important; }
       .ribbon-body .rb-split-wrap { margin: 0 !important; }
-      /* 上标/下标 ride together right after the 段落 button; the pair folds as
-         one unit, never one icon at a time */
-      .fp-sup-wrap { display: inline-flex; align-items: center; gap: 2px; height: 30px; flex: none; }
+      /* 段落 is the first command that folds when the window narrows */
       /* what the band keeps when everything else has been swallowed. The slot is
          always reserved (visibility, not display): the first command that folds
          swaps its 28px for the ⋯, so it really disappears alone instead of
@@ -447,9 +446,9 @@
       .fp-para-text.on { background: var(--accent-soft, #e8f1fb); color: var(--accent, #185abd); }
       /* ---- the band model -------------------------------------------------
          FileMeow's 开始 tab keeps the native sizes in one fixed order:
-           字体 字号 颜色 高亮 B I U S 🖌 • ¶ x² x₂ ⋯         页边距 moved into 插入 → 页面设置 and 行距 into the 段落 dropdown, so the
+           字体 字号 颜色 高亮 B I U S 🖌 • ¶ ⋯         页边距 moved into 插入 → 页面设置 and 行距 into the 段落 dropdown, so the
          two native controls are removed from the band (they would otherwise sit
-         between 段落 and 上标 and break the right-to-left fold). */
+         next to 段落 and break the right-to-left fold). */
       body.fp-band .ribbon-body .ribbon-group:has(.rb-big[aria-label^="页边距"]),
       body.fp-band .ribbon-body .ribbon-group:has(.rb-big[data-tip^="页边距"]) { display: none !important; }
       body.fp-band .ribbon-body .rb-split-wrap:has(> button[aria-label^="行距"]) { display: none !important; }
@@ -508,7 +507,6 @@
       body.fp-tight .ribbon-body .ribbon-group-items { gap: 1px !important; }
       body.fp-tight .ribbon-body .rb-row { gap: 1px !important; }
       body.fp-tight .fp-fmt-icons { gap: 1px; }
-      body.fp-tight .fp-sup-wrap { gap: 1px; }
       /* measuring pass runs without transitions so the layout reads exact sizes */
       body.fp-measuring *, body.fp-measuring *::before { transition: none !important; animation: none !important; }
     `;
@@ -854,13 +852,13 @@
 
   /* ============================================================ band model
      The 开始 tab is rebuilt into one fixed row:
-       字体 字号 颜色 高亮 B I U 删除线 格式刷 清除格式 项目符号 段落 上标 下标 ⋯     颜色/高亮 are moved left of 粗体, 删除线 格式刷 become one wrap right of
-     下划线 and the 段落 group gets our 段落 button, the 上标/下标 wrap and the
-     ⋯ that swallows everything. All of it is idempotent: the engine re-renders
-     its ribbon (React) and drops/moves the injected nodes, so the poll re-runs
-     this and only fixes what drifted. */
+       字体 字号 颜色 高亮 B I U 删除线 格式刷 清除格式 项目符号 段落 ⋯
+     颜色/高亮 are moved left of 粗体, 删除线 格式刷 become one wrap right of
+     下划线, and the 段落 group gets our 段落 button and the ⋯ that swallows
+     everything. All of it is idempotent: the engine re-renders its ribbon (React)
+     and drops/moves the injected nodes, so the poll re-runs this and only fixes
+     what drifted. */
   let fmtWrap = null;
-  let supWrap = null;
   let moreBtn = null;
   let pageWrap = null;
 
@@ -892,7 +890,6 @@
     if (!row) {
       // 插入 tab: the band has no character-format row at all
       fmtWrap = null;
-      supWrap = null;
       if (paraWrap) { closeParaPanel(); paraWrap = null; }
       if (moreBtn && !moreBtn.isConnected) moreBtn = null;
       return;
@@ -922,7 +919,7 @@
       }
     }
 
-    /* the paragraph group: bullets | 段落 | 上标 下标 | ⋯ */
+    /* the paragraph group: bullets | 段落 | ⋯ */
     const group = groupByLabel('段落');
     const items = group?.querySelector('.ribbon-group-items');
     if (!items) {
@@ -947,16 +944,6 @@
       items.insertBefore(paraWrap, items.firstChild);
     }
 
-    if (!supWrap || !supWrap.isConnected) {
-      supWrap = document.createElement('span');
-      supWrap.className = 'fp-sup-wrap';
-      supWrap.append(
-        makeFmtButton('sup', FMT_GLYPHS.sup, '上标', '上标 (Ctrl+Shift+=)', () => toggleVertAlign('superscript')),
-        makeFmtButton('sub', FMT_GLYPHS.sub, '下标', '下标 (Ctrl+=)', () => toggleVertAlign('subscript')),
-      );
-    }
-    if (supWrap.parentElement !== items || supWrap.previousElementSibling !== paraWrap) items.insertBefore(supWrap, paraWrap.nextSibling);
-
     if (!moreBtn || !moreBtn.isConnected) {
       moreBtn = document.createElement('button');
       moreBtn.type = 'button';
@@ -970,7 +957,7 @@
         openMenu(moreBtn, formatMenuItems());
       });
     }
-    if (moreBtn.parentElement !== items || moreBtn.previousElementSibling !== supWrap) items.insertBefore(moreBtn, supWrap.nextSibling);
+    if (moreBtn.parentElement !== items || moreBtn.previousElementSibling !== paraWrap) items.insertBefore(moreBtn, paraWrap.nextSibling);
 
     /* the engine's second row (alignment / line spacing / borders) is empty
        once its buttons are hidden: an empty flex row would still add a gap */
@@ -1038,56 +1025,6 @@
       const tip = (b.getAttribute('data-tip') || b.getAttribute('title') || b.getAttribute('aria-label') || '').trim();
       return text === wanted || tip === wanted || tip.startsWith(wanted);
     }) || null;
-  }
-
-  /* write a docTextStyle attribute over the selection (or stored marks) while
-     preserving every other run property the mark already carries */
-  function mutateTextStyle(mutate) {
-    const ed = editorApi();
-    const markType = ed?.schema?.marks?.docTextStyle;
-    if (!ed || !markType) return false;
-    const { from, to } = ed.state.selection;
-    const attrsFor = (existing) => {
-      const base = existing ? { ...existing.attrs } : {};
-      return mutate(base);
-    };
-    if (from === to) {
-      const marks = ed.state.storedMarks || ed.state.selection.$from.marks();
-      const existing = marks.find((m) => m.type === markType) || null;
-      const attrs = attrsFor(existing);
-      const next = marks.filter((m) => m.type !== markType);
-      if (attrs !== null) next.push(markType.create(attrs));
-      ed.view.dispatch(ed.state.tr.setStoredMarks(next));
-      return true;
-    }
-    const tr = ed.state.tr;
-    ed.state.doc.nodesBetween(from, to, (node, pos) => {
-      if (!node.isText) return;
-      const start = Math.max(pos, from);
-      const end = Math.min(pos + node.nodeSize, to);
-      if (start >= end) return;
-      const existing = node.marks.find((m) => m.type === markType) || null;
-      const attrs = attrsFor(existing);
-      tr.removeMark(start, end, markType);
-      if (attrs !== null) tr.addMark(start, end, markType.create(attrs));
-    });
-    ed.view.dispatch(tr);
-    return true;
-  }
-
-  function currentVertAlign() {
-    const ed = editorApi();
-    if (!ed) return null;
-    const marks = ed.state.storedMarks || ed.state.selection.$from.marks();
-    return marks.find((m) => m.type.name === 'docTextStyle')?.attrs?.vertAlign || null;
-  }
-
-  function toggleVertAlign(kind) {
-    const active = currentVertAlign() === kind;
-    return mutateTextStyle((attrs) => {
-      if (active) { delete attrs.vertAlign; return attrs; }
-      return { ...attrs, vertAlign: kind };
-    });
   }
 
   function hasMark(name) {
@@ -1582,9 +1519,8 @@
   }
 
   /* ⋯ menu: exactly the commands that are folded right now, in their band
-     order, so the menu always matches what the user is missing. 上标 and 下标
-     are one control and fold as one step, so the pair shows up together;
-     项目符号 and 段落 both open the paragraph panel. */
+     order, so the menu always matches what the user is missing. 项目符号 and
+     段落 both open the paragraph panel. */
   const FMT_MENU_ROWS = [
     { id: 'bold', label: '粗体', hint: 'Ctrl+B', isOn: () => nativeActive('加粗'), run: () => ribbonButton('加粗')?.click() },
     { id: 'italic', label: '斜体', hint: 'Ctrl+I', isOn: () => nativeActive('倾斜'), run: () => ribbonButton('倾斜')?.click() },
@@ -1606,10 +1542,6 @@
       .map((row) => ({ label: row.label, hint: row.hint, checked: row.isOn ? !!row.isOn() : false, run: row.run }));
     if (isFolded('bullets') || isFolded('para')) {
       items.push('-', { label: '段落…', hint: '对齐 / 行距', run: () => openParaPanel(moreBtn) });
-    }
-    if (isFolded('valign')) {
-      items.push({ label: '上标', hint: 'Ctrl+Shift+=', checked: currentVertAlign() === 'superscript', run: () => toggleVertAlign('superscript') });
-      items.push({ label: '下标', hint: 'Ctrl+=', checked: currentVertAlign() === 'subscript', run: () => toggleVertAlign('subscript') });
     }
     return items;
   }
@@ -1786,14 +1718,11 @@
   }
 
   function syncFormatIcons() {
-    const vert = currentVertAlign();
     const strike = hasMark('strike');
     const painter = document.body.classList.contains('fp-painter-armed');
     for (const btn of document.querySelectorAll('.ribbon-body .fp-fmt-ico')) {
       let on = false;
-      if (btn.dataset.fpFmt === 'sup') on = vert === 'superscript';
-      else if (btn.dataset.fpFmt === 'sub') on = vert === 'subscript';
-      else if (btn.dataset.fpFmt === 'strike') on = strike;
+      if (btn.dataset.fpFmt === 'strike') on = strike;
       else if (btn.dataset.fpFmt === 'painter') on = painter;
       btn.classList.toggle('on', on);
     }
@@ -1801,9 +1730,8 @@
 
   /* ============================================================ responsive band
      The band keeps the engine's native sizes; when the window gets narrow it
-     sheds commands right to left — 上标/下标 leave as one pair. The ladder is
-     exactly the order the row shows:
-       上标+下标 → 段落 → 项目符号 → 清除格式 → 格式刷 → 删除线 → 下划线 → 斜体 → 粗体
+     sheds commands right to left. The ladder is exactly the order the row shows:
+       段落 → 项目符号 → 清除格式 → 格式刷 → 删除线 → 下划线 → 斜体 → 粗体
      and what is left at the narrowest width is 字体 字号 颜色 高亮 ⋯. Folding is
      an inhale (the command snaps into the ⋯ from the last third of its old
      spiral), unfolding is a bubble (it springs back out), and the commands that
@@ -1831,13 +1759,10 @@
     }) || null;
   }
 
-  /* the fold ladder (right → left). 上标/下标 are the two halves of one control:
-     they leave the band together and come back together, so the row can never
-     show just one of them (x² already swallowed by the ⋯ while x₂ still stands
-     there). 段落 and 项目符号 fold separately, and 清除格式 folds right after the
-     格式刷 it sits beside. */
+  /* the fold ladder (right → left): 段落 → 项目符号 → 清除格式 → 格式刷 → 删除线
+     → 下划线 → 斜体 → 粗体. 段落 and 项目符号 fold separately, and 清除格式 folds
+     right after the 格式刷 it sits beside. */
   const UNITS = [
-    { id: 'valign', els: () => [fmtEl('sup'), fmtEl('sub')] },
     { id: 'para', get: () => paraWrap },
     { id: 'bullets', get: () => splitIn(paraGroup(), '项目符号') },
     { id: 'eraser', get: () => fmtEl('eraser') },
@@ -1849,7 +1774,7 @@
   ];
   const MAX_STAGE = UNITS.length;
   /* a ladder step owns every element of one control: most controls are a single
-     button, 上标/下标 is a pair, and the 插入 ladder's steps are whole groups */
+     button, and the 插入 ladder's steps are whole groups */
   const unitEls = (unit) => (unit.els ? unit.els().filter(Boolean) : [unit.get()].filter(Boolean));
   /* the 插入 tab has no font group, so its own commands fold the same way: whole
      groups disappear from the right end into the ⋯ and their buttons move into
@@ -2552,8 +2477,10 @@
       if (target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(target.tagName)) return;
       const key = String(event.key || '');
       let handled = true;
-      if (event.shiftKey && (key === '=' || key === '+' || event.code === 'Equal')) toggleVertAlign('superscript');
-      else if (!event.shiftKey && key === '=') toggleVertAlign('subscript');
+      // 上标/下标 are not part of FileMeow: swallow their Word shortcuts so the
+      // engine's own command cannot be reached from the keyboard either.
+      if (event.shiftKey && (key === '=' || key === '+' || event.code === 'Equal')) { /* 上标 removed */ }
+      else if (!event.shiftKey && key === '=') { /* 下标 removed */ }
       else if (!event.shiftKey && (key === '5' || event.code === 'Digit5')) toggleStrike();
       else if (key === ' ' || event.code === 'Space') clearFormatting();
       else if (event.shiftKey && key.toLowerCase() === 'c') armFormatPainter();
@@ -2620,6 +2547,10 @@
     setTimeout(() => { window.dispatchEvent(new Event('resize')); }, 1500);
     setTimeout(syncChrome, 400);
     setTimeout(syncChrome, 1500);
+    // The renderer HTML keeps the engine's ribbon hidden until this point. The
+    // reveal happens one frame after FileMeow's own band is arranged, which is
+    // what removes the native Word layout flashing by during start-up.
+    requestAnimationFrame(() => document.body.classList.add('fp-ready'));
     return true;
   }
 

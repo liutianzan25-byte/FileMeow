@@ -39,6 +39,7 @@ const VIEW_META = {
 
 export function renderView(view) {
   currentView = view;
+  stopMemoryTimer();
   host.innerHTML = '';
   actions.innerHTML = '';
   foot.innerHTML = '';
@@ -325,6 +326,8 @@ function renderSettings() {
   row(g2, '缩进宽度', 'Tab 键插入的空格数', tabSel);
   row(g2, '显示隐藏文件', '以 . 或 $ 开头的项目', toggle(state.settings.showHidden, (v) => { setSettings({ showHidden: v }); tree?.refresh(); }));
 
+  renderMemorySection(group('内存'));
+
   const g4 = group('快捷键');
   const KEYS = [
     ['快速打开文件', 'Ctrl P'], ['从磁盘打开文件', 'Ctrl O'], ['命令面板', 'Ctrl Shift P'], ['全文搜索', 'Ctrl Shift F'],
@@ -352,6 +355,74 @@ function renderSettings() {
      所有数据仅在本机处理，服务绑定 127.0.0.1，不会上传任何文件内容。` }));
 
   foot.append(el('span', { text: '设置会自动保存到本机' }));
+}
+
+/* ---------------------------------------------------------------- memory
+   The one settings section whose value is always changing, so it polls while it
+   is on screen and stops the moment another view is opened. */
+let memTimer = null;
+function stopMemoryTimer() {
+  if (memTimer) { clearInterval(memTimer); memTimer = null; }
+}
+
+const PROCESS_LABEL = { Browser: '主进程', Tab: '渲染', GPU: 'GPU', Utility: '服务', Zygote: '预加载' };
+const processLabel = (p) => PROCESS_LABEL[p.type] || p.type;
+
+function renderMemorySection(g) {
+  if (!window.peekDesktop?.memory) {
+    g.append(el('div', { class: 'form-hint', text: '浏览器模式无法读取进程内存。' }));
+    return;
+  }
+  const total = el('b', { text: '—' });
+  const detail = el('div', { class: 'form-hint', text: '正在读取…' });
+  const btn = el('button', { class: 'btn btn-sm', text: '释放内存' });
+  g.append(el('div', { class: 'set-row' }, el('div', { class: 'set-label' }, el('b', { text: '内存占用' }), detail), total));
+  g.append(el('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', padding: '2px 0 8px', flexWrap: 'wrap' } },
+    btn, el('span', { class: 'form-hint', style: { flex: '1 1 90px' }, text: '含 GPU 与后台编辑器' })));
+
+  const paint = (snap) => {
+    total.textContent = `${snap.totalMB} MB`;
+    const top = [...snap.processes].sort((a, b) => b.workingSetMB - a.workingSetMB).slice(0, 3);
+    // 任务管理器式的工作集会随闲置被系统裁掉；真正占住的是私有提交。
+    const mode = snap.gpuCompositing
+      ? (String(snap.gpuCompositing).startsWith('enabled') ? ' · 硬件加速' : ' · 软件渲染')
+      : '';
+    detail.textContent = `实占 ${snap.totalPrivateMB} MB · ${top.map((p) => `${processLabel(p)} ${p.workingSetMB}`).join(' · ')}${mode}`;
+  };
+  const sidebarVisible = () => !document.getElementById('sidebar')?.classList.contains('is-hidden');
+  const refresh = async () => {
+    // The section keeps polling while it is the open view; stop doing any work
+    // when the sidebar itself is hidden.
+    if (document.hidden || !sidebarVisible()) return;
+    const snap = await window.peekDesktop.memory().catch(() => null);
+    if (snap) paint(snap);
+  };
+
+  let busy = false;
+  btn.onclick = async () => {
+    if (busy) return;
+    busy = true;
+    btn.disabled = true;
+    btn.textContent = '正在释放…';
+    const before = await window.peekDesktop.memory().catch(() => null);
+    let released = 0;
+    try { released = (await window.__peekReleaseMemory?.())?.released || 0; } catch { /* ignore */ }
+    await new Promise((r) => setTimeout(r, 450));
+    const after = await window.peekDesktop.memory().catch(() => null);
+    if (after) paint(after);
+    const freed = before && after ? before.totalMB - after.totalMB : 0;
+    toast('已释放内存', {
+      msg: [released ? `${released} 个后台编辑器已关闭` : '', freed > 15 ? `约 ${freed} MB` : ''].filter(Boolean).join(' · ') || '已请求回收',
+      kind: 'success',
+      timeout: 2400,
+    });
+    btn.textContent = '释放内存';
+    btn.disabled = false;
+    busy = false;
+  };
+
+  refresh();
+  memTimer = setInterval(refresh, 3000);
 }
 
 /* ---------------------------------------------------------------- updates

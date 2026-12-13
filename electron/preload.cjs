@@ -35,6 +35,10 @@ contextBridge.exposeInMainWorld('peekDesktop', {
   updateInstall: () => ipcRenderer.invoke('peek:update-install'),
   onUpdateProgress: (fn) => ipcRenderer.on('peek:update-progress', (_e, info) => fn(info)),
   win: (action) => ipcRenderer.invoke('peek:win', action),
+  // Settings → 内存: real per-process footprint of the running app, and a
+  // collection cycle in the main process to go with the renderer's own.
+  memory: () => ipcRenderer.invoke('peek:memory'),
+  collectGarbage: () => ipcRenderer.invoke('peek:gc'),
   pickFolder: () => ipcRenderer.invoke('peek:pick-folder'),
   pickFile: () => ipcRenderer.invoke('peek:pick-file'),
   takeOpenFile: () => ipcRenderer.invoke('peek:take-open-file'),

@@ -10,7 +10,7 @@ import * as editor from './editor.js';
 import * as preview from './preview.js';
 import * as sidebar from './sidebar.js';
 import * as quick from './quickopen.js';
-import { officeViewForTab, releaseOfficeTab } from './render/office.js';
+import { officeViewForTab, releaseOfficeTab, pruneOfficeViews } from './render/office.js';
 import { revealPath, copyPath, renameEntry, duplicateEntry, deleteEntry, bookmarkEntry, showFileInfo, entryContextMenu } from './ops.js';
 
 const dom = {};
@@ -74,10 +74,6 @@ const OFFICE_EXT = ['docx', 'xlsx', 'xlsm', 'pptx'];
 function isOfficeTab(tab) {
   return !!tab && OFFICE_EXT.includes(String(tab.ext || '').toLowerCase());
 }
-
-const scheduleStatus = debounce((tab) => {
-  if (tab && tab.id === state.activeId) renderStatus(tab);
-}, 260);
 
 /* ============================================================ boot */
 async function boot() {
@@ -202,7 +198,7 @@ async function boot() {
 }
 
 function cacheDom() {
-  const ids = ['app', 'omnibox', 'btn-open-folder', 'btn-theme', 'btn-shortcuts', 'btn-settings',
+  const ids = ['app', 'omnibox', 'btn-theme', 'btn-shortcuts',
     'activitybar', 'sidebar', 'sidebar-title', 'sidebar-actions', 'sidebar-body', 'sidebar-foot', 'splitter-sidebar',
     'workspace', 'tabbar', 'tabs', 'mode-seg', 'btn-new-tab', 'path-tools', 'viewport',
     'pane-preview', 'splitter-pane', 'pane-source', 'welcome', 'statusbar', 'scrim', 'palette', 'ctxmenu', 'toasts', 'modal-root', 'dropveil'];
@@ -220,6 +216,9 @@ function applyTheme(theme) {
   // Keep the embedded Office editors in the same theme. They live in webviews
   // with their own document, so the CSS variable does not reach them.
   try { window.peekDesktop?.setOfficeTheme?.(theme); } catch { /* browser mode */ }
+  // WebView2: the editor is an iframe served by the local host, so the change is
+  // pushed through the office event stream (the shim's onThemeChanged).
+  if (window.chrome?.webview) api.officeTheme(theme).catch(() => {});
 }
 
 function applySettingsToDom() {
@@ -323,6 +322,7 @@ function patchTabNode(tab) {
   if (!node) return;
   node.classList.toggle('is-dirty', !!tab.dirty);
   node.classList.toggle('is-active', tab.id === state.activeId);
+  node.classList.toggle('is-missing', !!tab.missing);
   node.querySelector('.tab-name').textContent = tab.name;
   if (tab.id === state.activeId) revealTab(node, true);
 }
@@ -717,6 +717,26 @@ async function requestClose(id, { silent = false } = {}) {
   // Office tabs own their unsaved state. The main process asks the embedded
   // editor and shows its native 保存 / 不保存 / 取消 prompt — showing FileMeow's
   // own modal first made closing a dirty document ask the same question twice.
+  // The WebView2 host has no main-process handshake, so it asks here instead.
+  if (tab.dirty && officeTab && window.chrome?.webview) {
+    const choice = await modal({
+      title: '保存对文件的修改？',
+      desc: `<b style="color:var(--txt)">${esc(tab.name)}</b> 有未保存的更改。`,
+      width: 460,
+      actions: [
+        { label: '取消', value: 'cancel' },
+        { label: '不保存', value: 'discard', danger: true },
+        { label: '保存并关闭', value: 'save', primary: true },
+      ],
+    });
+    if (choice === 'cancel' || choice === null) return false;
+    if (choice === 'save') {
+      setActive(tab.id);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const ok = await saveActive();
+      if (!ok) return false;
+    }
+  }
   if (tab.dirty && !officeTab) {
     const choice = await modal({
       title: '保存对文件的修改？',
@@ -842,11 +862,14 @@ async function loadTab(tab, { force = false, silent = false } = {}) {
     tab.error = null;
     tab.dirty = false;
     tab.doc = null;
+    tab.textVersion = 0;
+    tab.syncedVersion = 0;
     // A silent refresh only updates metadata/status.  Re-emitting "active"
     // would call preview.renderActive() and rebuild the live editor webview,
     // which flashed and stuttered every time the file was saved (by FileMeow
     // or by another program).
     updateTab(tab.id, { meta, loading: false, error: null, readonly: tab.readonly, cmMode: tab.cmMode, dirty: false }, { silent: silent && !firstLoad });
+    if (tab.missing) { tab.missing = false; patchTabNode(tab); }
     pushRecent({ path: tab.path, name: tab.name, ext: tab.ext, at: Date.now() });
     watched.add(tab.path);
     syncWatch();
@@ -855,7 +878,12 @@ async function loadTab(tab, { force = false, silent = false } = {}) {
     tab.loading = false;
     tab.error = err.message;
     updateTab(tab.id, { loading: false, error: err.message });
-    if (err.status === 404) toast('文件不存在', { msg: tab.path, kind: 'error' });
+    // A missing file is shown by striking through its tab name instead of a popup
+    // (moving files around used to raise one toast per restored tab).
+    if (err.status === 404) {
+      tab.missing = true;
+      patchTabNode(tab);
+    }
   }
 }
 
@@ -923,6 +951,10 @@ function activate(tab) {
     return;
   }
   editor.attachTab(tab).then(() => { if (tab.mode !== 'preview') editor.refresh(); });
+  // The outline belongs to the tab that just became active. Clear the previous
+  // document's headings before the renderer reports its own (a .txt has none, so
+  // the panel must fall back to its empty state instead of showing stale items).
+  sidebar.setOutline([]);
   if (tab.mode === 'source') {
     // Source-only mode: the preview pane is hidden, so rendering it would only
     // merge the read-only preview toolbar into the path bar on top of the
@@ -933,8 +965,33 @@ function activate(tab) {
   } else {
     preview.renderActive(tab, { keepScroll: false });
   }
+  // Keep the number of live Office editors bounded: each one is a separate
+  // renderer process holding the whole engine. Only clean, long-idle documents
+  // are released, so nothing unsaved can be dropped.
+  pruneOfficeViews({ keep: tab.id, canRelease: officeTabReleasable });
   renderStatus(tab);
   sidebar.currentTree()?.select(tab.path);
+}
+
+/** May this Office tab's editor be torn down to free memory? */
+function officeTabReleasable(id) {
+  const tab = state.tabs.find((t) => t.id === id);
+  if (!tab || tab.id === state.activeId) return false;
+  if (tab.dirty || tab.loading || tab.error) return false;
+  return true;
+}
+
+/**
+ * Settings → 内存 → 释放内存. Drops every Office editor that is not the one on
+ * screen (clean documents only), then asks both processes for a collection
+ * cycle. Nothing visible is destroyed: an evicted tab reloads its editor the
+ * next time it is activated.
+ */
+async function releaseIdleMemory() {
+  const released = pruneOfficeViews({ keep: state.activeId, limit: 1, minIdleMs: 0, canRelease: officeTabReleasable });
+  try { window.gc?.(); } catch { /* --expose-gc not available */ }
+  try { await window.peekDesktop?.collectGarbage?.(); } catch { /* browser mode */ }
+  return { released };
 }
 
 function setMode(mode) {
@@ -990,7 +1047,9 @@ function syncModeSeg(tab) {
 function syncPathTools(tab) {
   const printBtn = dom.pathTools.querySelector('[data-act="print"]');
   if (printBtn) {
-    printBtn.hidden = !printKindFor(tab);
+    // Printing goes through the desktop shell's print bridges; without them the
+    // button would only toast, so it is not offered at all.
+    printBtn.hidden = !printKindFor(tab) || !window.peekDesktop?.printContent;
     printBtn.title = '打印 (Ctrl+Alt+P)';
   }
   $$('.icon-btn', dom.pathTools).forEach((b) => { b.disabled = !tab; });
@@ -1169,35 +1228,61 @@ async function openSamples() {
 }
 
 /* ============================================================ editing */
+// Typing must not clone the document. `tab.meta` used to be rebuilt with the
+// full buffer on every keystroke, which allocated a fresh copy of a
+// multi-megabyte file per character typed (a real 700 MB spike in a large file).
+// The CodeMirror doc owns the live text now; the snapshot is refreshed when a
+// preview is actually built (preview.renderActive) or the file is saved.
+const scheduleWordCount = debounce((tab, text) => {
+  tab.wordCount = countWords(text);
+  if (tab.id === state.activeId) renderStatus(tab);
+}, 320);
+
 function onEditorChange(text) {
   const tab = activeTab();
   if (!tab) return;
-  tab.meta = { ...(tab.meta || {}), content: text };
-  tab.wordCount = countWords(text);
+  tab.textVersion = (tab.textVersion || 0) + 1;
   const dirty = text !== (tab.baseText ?? '');
   if (dirty !== tab.dirty) { tab.dirty = dirty; patchTabNode(tab); renderStatus(tab); }
-  scheduleStatus(tab);
+  scheduleWordCount(tab, text);
   preview.liveUpdate(tab);
 }
 
 async function saveActive() {
   const tab = activeTab();
   if (!tab) return false;
-  const officeView = window.__filemeowOffice;
-  if (officeView?.webview) {
+  // Only an Office tab may save through the embedded editor: the global points at
+  // the last visible editor view, which is stale once a text tab is active.
+  const officeView = isOfficeTab(tab) ? window.__filemeowOffice : null;
+  if (officeView?.webview || officeView?.frame) {
     // The file watcher will notice our own write; remember the save so the SSE
     // echo cannot be mistaken for an external change and trigger a reload.
     tab.savedAt = Date.now();
     tab.externalChanged = false;
     try {
-      await officeView.webview.executeJavaScript('window.__fpSave ? window.__fpSave() : false', true);
+      // WebView2 hosts the editor in an iframe: its `execute` runs inside the
+      // frame. The Electron webview keeps its own executeJavaScript path.
+      if (typeof officeView.execute === 'function') {
+        await officeView.execute('window.__fpSave ? window.__fpSave() : false');
+        // The save bridge is asynchronous: let the write land, then sample the
+        // document signature so the dirty poll compares against the saved state.
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        try {
+          const hash = await officeView.execute('window.__fpDocHash ? window.__fpDocHash() : null');
+          if (hash) tab.savedHash = hash;
+        } catch { /* editor closed mid-save */ }
+        tab.dirty = false;
+        window.__peekDirty?.(tab);
+      } else {
+        await officeView.webview.executeJavaScript('window.__fpSave ? window.__fpSave() : false', true);
+      }
     } catch (err) {
       // The embedded editor may swap its renderer while saving; the write has
       // already started, so this is not a save failure.
       console.warn('[filemeow] office save bridge closed early', err);
     }
     try {
-      const guestId = officeView.webview.getWebContentsId();
+      const guestId = officeView.webview?.getWebContentsId?.();
       if (guestId) await window.peekDesktop?.ackOfficeSave?.(guestId);
     } catch { /* not in desktop mode / guest gone */ }
     return true;
@@ -1252,6 +1337,7 @@ async function saveTab(tab, { force = false } = {}) {
     tab.dirty = false;
     tab.savedAt = Date.now();
     tab.meta = { ...tab.meta, mtime: res.mtime, size: res.size, content, lines: content.split('\n').length };
+    tab.syncedVersion = tab.textVersion;
     patchTabNode(tab);
     renderStatus(tab);
     if (tab.mode === 'preview') preview.renderActive(tab, { keepScroll: true });
@@ -1307,7 +1393,9 @@ async function pickFolder() {
 
 async function openFileDialog() {
   try {
-    const paths = window.peekDesktop?.pickFile ? await window.peekDesktop.pickFile() : [];
+    const paths = window.peekDesktop?.pickFile
+      ? await window.peekDesktop.pickFile()
+      : ((await api.pickFile()).paths || []);
     for (const p of paths || []) {
       await openFile(p, { quiet: false }).catch(() => {});
     }
@@ -1333,22 +1421,20 @@ const NEW_FILE_ITEMS = [
 function openNewFileMenu(anchor) {
   const rect = (anchor || dom.btnNewTab).getBoundingClientRect();
   ctxMenu(Math.min(rect.right - 238, window.innerWidth - 250), rect.bottom + 6, [
+    { icon: 'file', text: '打开文件…', hint: 'Ctrl+O', run: openFileDialog },
+    '-',
     { label: '新建空白文件' },
     ...NEW_FILE_ITEMS.map((item) => (item === '-' ? '-' : { ...item, run: () => createNewFile(item.type) })),
-    '-',
-    { icon: 'file', text: '打开文件…', hint: 'Ctrl+P', run: () => quick.openPalette('files') },
   ]);
 }
 
 async function createNewFile(type) {
   const desk = window.peekDesktop;
-  if (!desk?.newFile) {
-    toast('新建文件仅桌面版支持', { kind: 'warn' });
-    return null;
-  }
   let res;
   try {
-    res = await desk.newFile(type);
+    // Desktop shell owns the dialog; the WebView2 host answers through /api/new-file
+    // (same dialog + template copy, just on the other side of the HTTP bridge).
+    res = desk?.newFile ? await desk.newFile(type) : await api.newFile(type);
   } catch (err) {
     res = { ok: false, error: err.message };
   }
@@ -1575,11 +1661,16 @@ function connectEvents() {
     const tab = state.tabs.find((t) => samePath(t.path, msg.path));
     if (!tab) return;
     if (msg.type === 'removed') {
+      // No popup: a moved/deleted file just gets a strikethrough in the tab strip,
+      // which stays visible until the file comes back.
       tab.missing = true;
-      toast('文件已被外部删除', { msg: tab.name, kind: 'warn', timeout: 6000 });
+      patchTabNode(tab);
       return;
     }
-    tab.missing = false;
+    if (tab.missing) {
+      tab.missing = false;
+      patchTabNode(tab);
+    }
     // Office saves can take a moment to land, so give our own write a wider
     // echo window than plain-text saves.
     const echoMs = isOfficeTab(tab) ? 5000 : 1500;
@@ -1616,10 +1707,10 @@ const syncWatch = debounce(() => {
 /* ============================================================ chrome wiring */
 function wireChrome() {
   dom.omnibox.onclick = () => quick.openPalette('files');
-  dom.btnOpenFolder.onclick = openFileDialog;
   dom.btnTheme.onclick = () => applySetting({ theme: state.settings.theme === 'dark' ? 'light' : 'dark' });
   dom.btnShortcuts.onclick = showShortcuts;
-  dom.btnSettings.onclick = () => switchView('settings');
+  // 新建/打开文件: one titlebar button for both — the menu holds the new-file
+  // types and the open-file entry, so the old 打开文件 button has no job left.
   dom.btnNewTab.onclick = () => openNewFileMenu(dom.btnNewTab);
 
   $$('.act-btn', dom.activitybar).forEach((b) => { b.onclick = () => switchView(b.dataset.view); });
@@ -1662,7 +1753,7 @@ function wireChrome() {
     const items = [
       { icon: 'refresh', text: '重新加载', hint: 'Ctrl+R', run: reloadActive },
     ];
-    if (printKindFor(tab)) items.push({ icon: 'printer', text: '打印…', hint: 'Ctrl+Alt+P', run: printActive });
+    if (printKindFor(tab) && window.peekDesktop?.printContent) items.push({ icon: 'printer', text: '打印…', hint: 'Ctrl+Alt+P', run: printActive });
     if (text) {
       items.push(
         { icon: tab.mode === 'split' ? 'eye' : 'split', text: tab.mode === 'split' ? '退出分屏' : '分屏编辑', run: () => setMode(tab.mode === 'split' ? 'preview' : 'split') },
@@ -1723,7 +1814,7 @@ function wireKeys() {
       return;
     }
     if (mod && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); quick.openPalette('commands'); return; }
-    if (mod && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); printActive(); return; }
+    if (mod && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); if (window.peekDesktop?.printContent) printActive(); return; }
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); quick.openPalette('files'); return; }
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); openNewFileMenu(dom.btnNewTab); return; }
     if (mod && !e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); openFileDialog(); return; }
@@ -1938,6 +2029,7 @@ function buildCommands() {
     { id: 'wrap', title: '切换自动换行', icon: 'wrap', run: () => applySetting({ wordWrap: !state.settings.wordWrap }) },
     { id: 'undo', title: '撤销编辑', icon: 'undo', run: () => editor.undo() },
     { id: 'redo', title: '重做编辑', icon: 'arrow-right', run: () => editor.redo() },
+    { id: 'free-memory', title: '释放内存', desc: '关闭后台未修改的 Office 编辑器并回收内存', icon: 'trash', run: () => releaseIdleMemory().then((r) => toast(r.released ? `已释放 ${r.released} 个后台编辑器` : '已回收内存', { kind: 'success', timeout: 2200 })) },
   ];
 }
 
@@ -1983,5 +2075,37 @@ window.__peekToggleDir = (dir) => sidebar.toggleDir(dir);
 window.__peekBookmarks = () => { if (state.ui.sidebarView === 'bookmarks') sidebar.renderView('bookmarks'); };
 window.__peekHandle = () => preview.currentHandle();
 window.__peekPickFolder = () => pickFolder();
+// WebView2 host hooks (Electron has its own main-process close handshake):
+// the native window asks these before it closes, so unsaved Office and text
+// tabs are not silently dropped.
+window.__filemeowDirtyCheck = () => state.tabs.filter((t) => t.dirty).map((t) => ({
+  id: t.id,
+  name: t.name,
+  office: isOfficeTab(t),
+}));
+// The Office editor pane calls this when its iframe never mounts: open the same
+// file with the read-only renderer instead of leaving a blank pane.
+window.__filemeowReadOnlyFallback = (tabId) => {
+  const tab = state.tabs.find((t) => t.id === tabId);
+  if (!tab) return;
+  tab.officeDisabled = true;
+  if (tab.id === state.activeId) preview.renderActive(tab, { keepScroll: false });
+};
+window.__filemeowSaveAllDirty = async () => {
+  const dirty = state.tabs.filter((t) => t.dirty);
+  for (const tab of dirty) {
+    try {
+      setActive(tab.id);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await saveActive();
+    } catch (err) {
+      console.warn('[filemeow] save-before-close failed', tab.name, err);
+    }
+  }
+  return state.tabs.filter((t) => t.dirty).length;
+};
+// Settings → 内存. Also reachable from the command palette / tests.
+window.__peekReleaseMemory = () => releaseIdleMemory();
+window.__peekMemory = () => (window.peekDesktop?.memory ? window.peekDesktop.memory() : null);
 
 boot();

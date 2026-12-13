@@ -34,7 +34,14 @@ export function pickRenderer(tab) {
   if (tab.forceRenderer && REGISTRY[tab.forceRenderer]) return tab.forceRenderer;
   const k = fileKind(tab.name, tab.ext);
   const ext = (tab.ext || '').toLowerCase();
-  if (['xlsx', 'xlsm', 'docx', 'pptx'].includes(ext) && window.peekDesktop?.officeRoot) return 'office';
+  // The Electron shell hosts all three editors. The WebView2 bridge currently
+  // ports only the Word desktop API (window.wordDesktop), so Excel and PowerPoint
+  // stay on the read-only previews there instead of opening a broken editor.
+  if (['xlsx', 'xlsm', 'docx', 'pptx'].includes(ext)) {
+    const desktopOffice = !!window.peekDesktop?.officeRoot;
+    const hostOffice = !!window.__filemeowOfficeRoot && ext === 'docx' && !tab.officeDisabled;
+    if (desktopOffice || hostOffice) return 'office';
+  }
   if (UNSUPPORTED_EXT.has(ext) && !tab.meta?.content) {
     return 'unsupported';
   }
@@ -126,6 +133,7 @@ function makeCtx(tab, controller, rendererName) {
     getText: () => (tab.doc ? tab.doc.getValue() : (tab.meta?.content ?? '')),
     setText: (text, opts = {}) => {
       editor.updateDocValue(tab, text);
+      tab.textVersion = (tab.textVersion || 0) + 1;
       tab.dirty = true;
       touchTab(tab.id);
       if (!opts.silent) scheduleLive(tab);
@@ -159,6 +167,16 @@ function makeCtx(tab, controller, rendererName) {
 
 export async function renderActive(tab, { keepScroll = true } = {}) {
   if (!pane) return;
+  // The editor owns the live text of an editable tab; the snapshot the
+  // renderers read from is refreshed here, once per preview build and only when
+  // the buffer changed (see onEditorChange in main.js). Without the version
+  // check every tab activation copied the whole document.
+  if (tab && tab.doc && tab.textVersion !== tab.syncedVersion) {
+    try {
+      tab.meta = { ...(tab.meta || {}), content: tab.doc.getValue() };
+      tab.syncedVersion = tab.textVersion;
+    } catch { /* doc detached */ }
+  }
   const token = ++currentToken;
   const sameTab = !!current && current.tabId === tab?.id;
   const prevScroll = keepScroll && sameTab ? current.handle?.scrollTop?.() : null;
@@ -242,7 +260,7 @@ function scheduleLive(tab) {
   liveTimers.set(tab.id, setTimeout(() => {
     liveTimers.delete(tab.id);
     if (state.activeId !== tab.id) return;
-    tab.meta = { ...(tab.meta || {}), content: tab.doc ? tab.doc.getValue() : tab.meta?.content };
+    // renderActive() refreshes tab.meta.content from the editor doc itself.
     renderActive(tab, { keepScroll: true });
   }, 420));
 }

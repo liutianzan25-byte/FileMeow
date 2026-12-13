@@ -2,6 +2,7 @@ import { el, esc, fmtBytes, clamp } from '../util.js';
 import { icon, fileKind } from '../icons.js';
 import { highlight, ensureLang, escapeHtml } from '../hl.js';
 import { toast } from '../ui.js';
+import { createLineSource } from './lines.js';
 
 const CHUNK = 2500;
 
@@ -54,15 +55,18 @@ export async function renderCode(ctx) {
   }
   if (ctx.signal.aborted) return { dispose() {} };
 
-  let htmlLines;
-  if (highlighted) {
-    htmlLines = splitHighlighted(highlighted, lines.length);
-  } else {
-    htmlLines = lines.map((l) => escapeHtml(l));
+  let lineSource = null;
+  /** (Re)build the per-line markup provider. Building the whole file up front
+   *  kept a second copy of it (as HTML) alive for as long as the tab stayed open,
+   *  so lines are now split only when a chunk is rendered. */
+  function resetLines(html) {
+    lineSource = createLineSource({ html, plain: lines, escape: escapeHtml });
   }
+  resetLines(highlighted);
 
   function rowHtml(i) {
-    const content = htmlLines[i] ?? escapeHtml(lines[i] ?? '');
+    let content = lineSource ? lineSource() : null;
+    if (content == null) content = escapeHtml(lines[i] ?? '');
     if (isLog) {
       const lv = logLevel(lines[i]);
       return `<tr class="code-row log-line lv-${lv}"><td class="code-gutter">${i + 1}</td><td class="code-line log-text">${content || '&nbsp;'}</td></tr>`;
@@ -174,7 +178,7 @@ export async function renderCode(ctx) {
     ctx.langOverride = chosen;
     const html = await highlight(text || '', chosen);
     if (ctx.signal.aborted) return;
-    htmlLines = html ? splitHighlighted(html, lines.length) : lines.map((l) => escapeHtml(l));
+    resetLines(html);
     tbody.innerHTML = '';
     rendered = 0;
     renderChunk();
@@ -210,44 +214,9 @@ export async function renderCode(ctx) {
   };
 }
 
-/* highlight.js output can span lines inside <span> tags — split safely */
-function splitHighlighted(html, expected) {
-  const out = [];
-  const openStack = [];
-  let cur = '';
-  const tokens = html.split(/(<[^>]+>)/g);
-  for (const tok of tokens) {
-    if (!tok) continue;
-    if (tok.startsWith('<')) {
-      const isClose = tok.startsWith('</');
-      const nameMatch = /^<\/?([a-zA-Z0-9]+)/.exec(tok);
-      const selfClose = /\/>$/.test(tok) || /^<(br|hr|img|input)/i.test(tok);
-      if (isClose) {
-        for (let s = openStack.length - 1; s >= 0; s--) {
-          if (openStack[s].name === nameMatch?.[1]) { openStack.splice(s, 1); break; }
-        }
-        cur += tok;
-      } else {
-        cur += tok;
-        if (!selfClose && nameMatch) openStack.push({ name: nameMatch[1], tag: tok });
-      }
-      continue;
-    }
-    const parts = tok.split('\n');
-    parts.forEach((part, i) => {
-      if (i > 0) {
-        for (let s = openStack.length - 1; s >= 0; s--) cur += `</${openStack[s].name}>`;
-        out.push(cur);
-        cur = '';
-        for (const entry of openStack) cur += entry.tag;
-      }
-      cur += part;
-    });
-  }
-  out.push(cur);
-  while (out.length < expected) out.push('');
-  return out;
-}
+/* highlight.js output can span lines inside <span> tags — lines.js splits it
+   lazily, one line at a time, so the preview never stores a second copy of the
+   file. */
 
 function buildSymbolOutline(lines, lang, kind) {
   const out = [];
