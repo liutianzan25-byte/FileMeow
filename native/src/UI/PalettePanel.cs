@@ -17,7 +17,7 @@ namespace FileMeow.Native
     }
 
     /// <summary>Quick-open / command palette overlay. Owned-drawn native list with one real TextBox for input.</summary>
-    public sealed class PalettePanel : UserControl
+    public sealed class PalettePanel : DpiUserControl
     {
         public event Action<PaletteItem> Chosen;
         public event Action Cancelled;
@@ -112,11 +112,11 @@ namespace FileMeow.Native
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
-            input.Bounds = new Rectangle(16, 14, Math.Max(40, Width - 32), 30);
+            input.Bounds = UiDpi.P(new Rectangle(16, 14, Math.Max(40, Width - 32), 30));
         }
         protected override void OnPaint(PaintEventArgs e)
         {
-            Palette p = Palette.Current; Graphics g = e.Graphics; g.Clear(p.BgElev);
+            Palette p = Palette.Current; Graphics g = UiDpi.BeginPaint(e.Graphics); g.Clear(p.BgElev);
             UiDraw.StrokeRound(g, new Rectangle(0, 0, Width, Height), 10, p.BorderStrong);
             using (Pen pen = new Pen(p.Border)) g.DrawLine(pen, 0, ListTop - 1, Width, ListTop - 1);
             int visible = VisibleRows;

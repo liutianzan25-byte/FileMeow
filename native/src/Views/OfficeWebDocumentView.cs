@@ -301,16 +301,16 @@ namespace FileMeow.Native
 
         private void LayoutFailurePanel()
         {
-            int w = Math.Max(320, failurePanel.ClientSize.Width);
-            int h = Math.Max(220, failurePanel.ClientSize.Height);
+            int w = Math.Max(320, UiDpi.Lp(failurePanel.ClientSize.Width));
+            int h = Math.Max(220, UiDpi.Lp(failurePanel.ClientSize.Height));
             int cardW = Math.Min(560, Math.Max(300, w - 72));
             int cardH = 184;
             int x = (w - cardW) / 2, y = Math.Max(30, (h - cardH) / 2);
-            failureTitle.Bounds = new Rectangle(x + 24, y + 22, cardW - 48, 32);
-            failureDetail.Bounds = new Rectangle(x + 24, y + 58, cardW - 48, 58);
+            failureTitle.Bounds = UiDpi.P(new Rectangle(x + 24, y + 22, cardW - 48, 32));
+            failureDetail.Bounds = UiDpi.P(new Rectangle(x + 24, y + 58, cardW - 48, 58));
             int bw = 132;
-            fallbackButton.Bounds = new Rectangle(x + 24, y + 132, bw, 32);
-            retryButton.Bounds = new Rectangle(x + 24 + bw + 10, y + 132, 112, 32);
+            fallbackButton.Bounds = UiDpi.P(new Rectangle(x + 24, y + 132, bw, 32));
+            retryButton.Bounds = UiDpi.P(new Rectangle(x + 24 + bw + 10, y + 132, 112, 32));
         }
 
         private void OnPaletteChanged(object sender, EventArgs e)
@@ -396,6 +396,17 @@ namespace FileMeow.Native
                     throw lastError ?? new InvalidOperationException("CoreWebView2 初始化失败");
 
                 core = web.CoreWebView2;
+                // WebView2 may be created while WinForms is still using its logical
+                // bounds; pin the rasterization scale to the same device scale so
+                // Office text is rendered at native panel resolution.
+                try
+                {
+                    System.Reflection.FieldInfo ctlField = web.GetType().GetField("_coreWebView2Controller", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    object ctl = ctlField == null ? null : ctlField.GetValue(web);
+                    System.Reflection.PropertyInfo rs = ctl == null ? null : ctl.GetType().GetProperty("RasterizationScale");
+                    if (rs != null && rs.CanWrite) rs.SetValue(ctl, (double)UiDpi.Scale, null);
+                }
+                catch { }
                 bool nodeEditor = fullEditor && engineKind != "word";
                 if (nodeEditor)
                 {

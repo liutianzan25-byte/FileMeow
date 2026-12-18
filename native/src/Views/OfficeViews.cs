@@ -165,7 +165,7 @@ namespace FileMeow.Native
     /// <summary>Read-only workbook viewer: virtualized DataGridView + native custom sheet tabs.</summary>
     public sealed class WorkbookView : DocumentView
     {
-        private sealed class SheetTabs : Control
+    private sealed class SheetTabs : DpiControl
         {
             public List<string> Names = new List<string>();
             public int Active;
@@ -189,15 +189,16 @@ namespace FileMeow.Native
             protected override void OnPaint(PaintEventArgs e)
             {
                 Palette p = Palette.Current;
-                e.Graphics.Clear(p.BgPanel);
-                using (Pen pen = new Pen(p.Border)) e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1);
+                Graphics g = UiDpi.BeginPaint(e.Graphics);
+                g.Clear(p.BgPanel);
+                using (Pen pen = new Pen(p.Border)) g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
                 List<Rectangle> rects = Tabs();
                 for (int i = 0; i < rects.Count; i++)
                 {
                     Rectangle r = rects[i]; if (r.X > Width) break;
-                    if (i == Active) { UiDraw.FillRound(e.Graphics, r, 6, p.BgSell); e.Graphics.FillRectangle(new SolidBrush(p.Accent), r.X + 12, r.Bottom - 2, r.Width - 24, 2); }
-                    else if (i == hover) UiDraw.FillRound(e.Graphics, r, 6, p.BgHover);
-                    UiDraw.Text(e.Graphics, Names[i], i == Active ? UiFonts.Bold : UiFonts.Body, i == Active ? p.Accent : p.TextMuted, new Rectangle(r.X + 10, r.Y, r.Width - 20, r.Height), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                    if (i == Active) { UiDraw.FillRound(g, r, 6, p.BgSell); using (SolidBrush sb = new SolidBrush(p.Accent)) g.FillRectangle(sb, r.X + 12, r.Bottom - 2, r.Width - 24, 2); }
+                    else if (i == hover) UiDraw.FillRound(g, r, 6, p.BgHover);
+                    UiDraw.Text(g, Names[i], i == Active ? UiFonts.Bold : UiFonts.Body, i == Active ? p.Accent : p.TextMuted, new Rectangle(r.X + 10, r.Y, r.Width - 20, r.Height), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
                 }
             }
             protected override void OnMouseMove(MouseEventArgs e)
@@ -256,8 +257,8 @@ namespace FileMeow.Native
             grid.ReadOnly = true;
             grid.VirtualMode = true;
             grid.AllowUserToAddRows = false; grid.AllowUserToDeleteRows = false; grid.AllowUserToResizeRows = false;
-            grid.RowHeadersWidth = 56; grid.RowHeadersWidthSizeMode = DataGridViewRowHeadersWidthSizeMode.DisableResizing;
-            grid.ColumnHeadersHeight = 30; grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            grid.RowHeadersWidth = UiDpi.Px(56); grid.RowHeadersWidthSizeMode = DataGridViewRowHeadersWidthSizeMode.DisableResizing;
+            grid.ColumnHeadersHeight = UiDpi.Px(30); grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
             grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
             grid.ScrollBars = ScrollBars.Both;
             grid.ShowCellErrors = false; grid.ShowEditingIcon = false;
@@ -310,7 +311,7 @@ namespace FileMeow.Native
             for (int c = 0; c < cols; c++)
             {
                 DataGridViewTextBoxColumn col = new DataGridViewTextBoxColumn();
-                col.HeaderText = ColumnName(c); col.Name = "c" + c; col.Width = 112; col.SortMode = DataGridViewColumnSortMode.NotSortable;
+                col.HeaderText = ColumnName(c); col.Name = "c" + c; col.Width = UiDpi.Px(112); col.SortMode = DataGridViewColumnSortMode.NotSortable;
                 grid.Columns.Add(col);
             }
             grid.RowCount = active.Rows.Count;
@@ -333,7 +334,7 @@ namespace FileMeow.Native
             grid.DefaultCellStyle.BackColor = p.Bg; grid.DefaultCellStyle.ForeColor = p.Text;
             grid.DefaultCellStyle.SelectionBackColor = p.BgSell; grid.DefaultCellStyle.SelectionForeColor = p.Text;
             grid.DefaultCellStyle.Font = UiFonts.Body;
-            grid.DefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
+            grid.DefaultCellStyle.Padding = UiDpi.P(new Padding(6, 0, 6, 0));
             grid.AlternatingRowsDefaultCellStyle.BackColor = UiDraw.Mix(p.Bg, p.BgElev, 0.35f);
             grid.AlternatingRowsDefaultCellStyle.ForeColor = p.Text;
             grid.AlternatingRowsDefaultCellStyle.SelectionBackColor = p.BgSell; grid.AlternatingRowsDefaultCellStyle.SelectionForeColor = p.Text;
@@ -406,19 +407,19 @@ namespace FileMeow.Native
             int h = 24;
             h += UiDraw.TextSize("SLIDE 00 / 00", UiFonts.Small).Height + 9;
             Font titleFont = new Font(UiFonts.Family, 17F, FontStyle.Bold);
-            Size ts = TextRenderer.MeasureText(s.Title ?? "", titleFont, new Size(inner, 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+            Size ts = UiDraw.MeasureText(s.Title ?? "", titleFont, new Size(inner, 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
             h += Math.Max(30, ts.Height) + 12;
             h += 1 + 16;
             Font bodyFont = new Font(UiFonts.Family, 10.5F);
             foreach (string line in s.Lines)
             {
-                Size ls = TextRenderer.MeasureText(line ?? "", bodyFont, new Size(inner - 22, 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+                Size ls = UiDraw.MeasureText(line ?? "", bodyFont, new Size(inner - 22, 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
                 h += Math.Max(24, ls.Height + 8);
             }
             if (!string.IsNullOrEmpty(s.Notes))
             {
                 h += 12;
-                Size ns = TextRenderer.MeasureText(s.Notes, UiFonts.Small, new Size(inner - 24, 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+                Size ns = UiDraw.MeasureText(s.Notes, UiFonts.Small, new Size(inner - 24, 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
                 h += ns.Height + 20;
             }
             h += 22;
@@ -444,7 +445,7 @@ namespace FileMeow.Native
         {
             base.OnPaint(e);
             Palette p = Palette.Current;
-            Graphics g = e.Graphics;
+            Graphics g = UiDpi.BeginPaint(e.Graphics);
             g.Clear(p.Bg);
             g.TranslateTransform(0, AutoScrollPosition.Y);
             int w = CardWidth; int x = Math.Max(24, (ClientSize.Width - w) / 2); int y = 24;
@@ -463,7 +464,7 @@ namespace FileMeow.Native
                 UiDraw.Text(g, label, UiFonts.Small, p.Accent, new Rectangle(tx, ty, inner, 18), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
                 ty += 22;
                 Font titleFont = new Font(UiFonts.Family, 17F, FontStyle.Bold);
-                Size titleSize = TextRenderer.MeasureText(s.Title ?? "", titleFont, new Size(inner, 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+                Size titleSize = UiDraw.MeasureText(s.Title ?? "", titleFont, new Size(inner, 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
                 UiDraw.Text(g, s.Title ?? "", titleFont, p.Text, new Rectangle(tx, ty, inner, Math.Max(30, titleSize.Height)), TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
                 ty += Math.Max(30, titleSize.Height) + 12;
                 using (Pen pen = new Pen(p.Border)) g.DrawLine(pen, tx, ty, tx + inner, ty);
@@ -472,7 +473,7 @@ namespace FileMeow.Native
                 foreach (string line in s.Lines)
                 {
                     string clean = line ?? "";
-                    Size ls = TextRenderer.MeasureText(clean, bodyFont, new Size(inner - 22, 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+                    Size ls = UiDraw.MeasureText(clean, bodyFont, new Size(inner - 22, 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
                     UiDraw.Text(g, "•", bodyFont, p.Accent, new Rectangle(tx, ty + 1, 16, 22), TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding);
                     UiDraw.Text(g, clean, bodyFont, p.Text, new Rectangle(tx + 18, ty, inner - 18, Math.Max(24, ls.Height + 8)), TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
                     ty += Math.Max(24, ls.Height + 8);
@@ -486,7 +487,7 @@ namespace FileMeow.Native
                 {
                     ty += 12;
                     Rectangle note = new Rectangle(tx, ty, inner, 1000);
-                    Size ns = TextRenderer.MeasureText(s.Notes, UiFonts.Small, new Size(inner - 24, 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+                    Size ns = UiDraw.MeasureText(s.Notes, UiFonts.Small, new Size(inner - 24, 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
                     note.Height = ns.Height + 20;
                     UiDraw.FillRound(g, note, 8, p.BgElev);
                     UiDraw.Text(g, "备注", UiFonts.Tiny, p.TextDim, new Rectangle(note.X + 12, note.Y + 6, 80, 16), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);

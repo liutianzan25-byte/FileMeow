@@ -95,16 +95,28 @@ WebView2 SDK 的 3 个最小运行 DLL 已随 `native/lib/webview2` 保存（许
    完成后求值并 POST 回 `/api/office/js-result`；`genoffice-slide-media://` 的图片地址在
    RPC 返回值里改写为同源 `/api/office/media?url=...`，因此真实 PPT 图片可正常显示。
 
-### 界面字体
+### 界面字体与高 DPI
 
 `Theme.cs` 的 `UiFonts` 在启动时探测字体：
 
-- 正文/标题：`Noto Sans SC` → `Segoe UI Variable Text` → `Microsoft YaHei UI`
-- 等宽：`Cascadia Mono` → `Cascadia Code` → `Consolas`
+- 正文/标题：`Segoe UI Variable Text` → `Segoe UI` → `Microsoft YaHei UI` → `Noto Sans SC`
+  （与 1.1.2 的 CSS 栈顺序对齐；中文使用系统 GDI 字体链接）
+- 等宽：`Cascadia Code` → `Cascadia Mono` → `Consolas`
 - 图标：`Segoe Fluent Icons` → `Segoe MDL2 Assets`
 
 Markdown 预览、原生 Office 回退视图、PalettePanel、编辑器标题栏以及 WebView 的精简
-工具栏都使用同一字体族；`--ui` CSS 变量也同步到现代字体。
+工具栏都使用同一字体族；纯文本编辑器使用界面字体，源代码编辑器保留等宽字体。
+
+`app.manifest` 声明 PerMonitorV2，不再让 DWM 对整窗做位图放大。`UI/DpiScaling.cs`
+中的 `UiDpi` 用启动时的系统 DPI 计算缩放因子（200% => 2）；`DpiControl` /
+`DpiScrollableControl` / `DpiUserControl` / `DpiPanel` 子类继续用 96-DPI 逻辑坐标
+编写，但边界转换到物理像素，并在 `WndProc` 中把鼠标坐标换算回逻辑坐标。每个
+自绘 `OnPaint` 先 `UiDpi.BeginPaint(e.Graphics)`，GDI+ 图形走 2× 变换；
+`UiDraw.Text` / `Icon` 则临时重置变换，在物理像素矩形上用 ClearType 绘制 GDI 文本。
+`UiDraw.MeasureText` 在逻辑坐标与物理像素之间换算，保证排版宽度与字体度量一致。
+`TextDocumentView` 的 Scintilla 边距、DataGridView 的行头/表头/列宽和内边距同样按
+`UiDpi.Px` 缩放。`OfficeWebDocumentView` 把 `CoreWebView2Controller.RasterizationScale`
+设为该缩放因子，因此 Word / Excel / PowerPoint 编辑器在 200% 屏上按原生 2× 像素栅格化。
 
 ### 回退与当前边界
 
@@ -130,6 +142,8 @@ Markdown 预览、原生 Office 回退视图、PalettePanel、编辑器标题栏
 
 `--office-test` 输出逐项日志、`result.txt`，以及 `01-excel-editor.png`、
 `02-excel-editor-dirty.png`、`04-powerpoint-editor.png`、`07-word-webview.png` 等截图。
+每张截图还会另存一张 `-full.png` 原始物理像素版本（本机 200% 缩放下为 3188×1988），
+用于直接检查 ClearType 与 WebView2 的原生像素输出。
 测试使用独立的 `FILEMEOW_HOME`；WebView2 profile 在程序目录下 `userdata/office-webview`
 （正常安装后优先在 `%LOCALAPPDATA%\FileMeow-WebView2\office-webview`）。`build.ps1` 每次
 重建 `dist/FileMeow` 时会清掉这些测试 profile；`build-installer.ps1` 打包前也会排除

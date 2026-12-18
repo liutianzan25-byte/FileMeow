@@ -40,7 +40,7 @@ namespace FileMeow.Native
         public ModeOption(string key, string label) { Key = key; Label = label; }
     }
 
-    public abstract class DocumentView : UserControl
+    public abstract class DocumentView : DpiUserControl
     {
         public TabItem Tab;
         public MainForm Host;
@@ -89,12 +89,13 @@ namespace FileMeow.Native
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            e.Graphics.Clear(Palette.Current.Bg);
+            Graphics g = UiDpi.BeginPaint(e.Graphics);
+            g.Clear(Palette.Current.Bg);
             Rectangle r = new Rectangle(36, 36, Math.Max(200, Width - 72), Math.Max(100, Height - 72));
-            UiDraw.FillRound(e.Graphics, r, 12, Palette.Current.Card);
-            UiDraw.StrokeRound(e.Graphics, r, 12, Palette.Current.Border);
-            UiDraw.Text(e.Graphics, "无法打开这个文件", UiFonts.Section, Palette.Current.Text, new Rectangle(r.X + 26, r.Y + 26, r.Width - 52, 36), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
-            UiDraw.Text(e.Graphics, message ?? "未知错误", UiFonts.Body, Palette.Current.TextMuted, new Rectangle(r.X + 26, r.Y + 76, r.Width - 52, Math.Max(40, r.Height - 110)), TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+            UiDraw.FillRound(g, r, 12, Palette.Current.Card);
+            UiDraw.StrokeRound(g, r, 12, Palette.Current.Border);
+            UiDraw.Text(g, "无法打开这个文件", UiFonts.Section, Palette.Current.Text, new Rectangle(r.X + 26, r.Y + 26, r.Width - 52, 36), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            UiDraw.Text(g, message ?? "未知错误", UiFonts.Body, Palette.Current.TextMuted, new Rectangle(r.X + 26, r.Y + 76, r.Width - 52, Math.Max(40, r.Height - 110)), TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
         }
     }
 }

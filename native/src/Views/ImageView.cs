@@ -79,7 +79,7 @@ namespace FileMeow.Native
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            Graphics g = e.Graphics;
+            Graphics g = UiDpi.BeginPaint(e.Graphics);
             Palette p = Palette.Current;
             g.Clear(p.Bg);
             if (image == null) return;

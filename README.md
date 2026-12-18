@@ -92,8 +92,14 @@ samples/                各格式示例
 - **可回退**：每个 Office 标签的路径栏都有「WebView / 原生只读」切换；系统缺少
   WebView2 Runtime 时自动使用原生只读文本解析视图。
 - **界面字体**：原生界面、Markdown/Office 回退视图与代码编辑使用现代字体栈：
-  Noto Sans SC（有则优先）→ Segoe UI Variable Text → Microsoft YaHei UI；等宽字体
-  使用 Cascadia Mono → Cascadia Code → Consolas，Windows 11 图标使用 Segoe Fluent Icons。
+  与原版 1.1.2 的 CSS 顺序对齐：Segoe UI Variable Text → Segoe UI → Microsoft YaHei UI
+  → Noto Sans SC（中文由系统字体链接回退）；等宽字体 Cascadia Code → Cascadia Mono →
+  Consolas；图标使用 Segoe Fluent Icons → Segoe MDL2 Assets。纯文本编辑使用界面字体，
+  源代码保持等宽字体。
+- **高 DPI 清晰渲染**：主程序声明 PerMonitorV2，启动时按系统 DPI 缩放；所有自绘控件在
+  96-DPI 逻辑坐标中布局，再以物理像素绘制，WebView2 的栅格化比例同步到系统缩放。
+  在 200% 显示器上，界面和 Word / Excel / PowerPoint 内容都以 3200×2000 物理像素
+  渲染，不再由 DWM 把 1600×1000 的位图放大成“蒙了一层布”的效果。
 - **当前边界**：另存为对话框、打印和图片文件选择器尚未接到原生快捷键；`Ctrl+S`
   保存回原文件、工具栏保存、页面内选图插入及其余编辑命令均走完整编辑器链路。
 

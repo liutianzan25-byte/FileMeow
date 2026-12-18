@@ -110,13 +110,18 @@ namespace FileMeow.Native
             Palette p = Palette.Current;
             int fontPx = settings == null ? 13 : settings.EditorFontSize;
             int fontSize = Math.Max(8, (int)Math.Round(fontPx * 0.77f));
+            // Plain text is mostly prose: use the UI face so Chinese glyphs keep
+            // the same ClearType rendering as the rest of the app. Source code
+            // keeps the monospaced editor face.
+            bool plainText = editor.Lexer == Lexer.Null;
+            string editorFont = plainText ? UiFonts.Family : UiFonts.MonoFamily;
             editor.StyleResetDefault();
-            editor.Styles[Style.Default].Font = UiFonts.MonoFamily;
+            editor.Styles[Style.Default].Font = editorFont;
             editor.Styles[Style.Default].Size = fontSize;
             editor.Styles[Style.Default].ForeColor = p.Text;
             editor.Styles[Style.Default].BackColor = p.EditorBg;
             editor.StyleClearAll();
-            editor.Styles[Style.Default].Font = UiFonts.MonoFamily;
+            editor.Styles[Style.Default].Font = editorFont;
             editor.Styles[Style.Default].Size = fontSize;
             editor.Styles[Style.Default].ForeColor = p.Text;
             editor.Styles[Style.Default].BackColor = p.EditorBg;
@@ -150,10 +155,10 @@ namespace FileMeow.Native
             editor.CaretLineVisible = true;
             editor.CaretLineBackColor = p.EditorLineHover;
             editor.CaretLineBackColorAlpha = 80;
-            editor.CaretWidth = 1;
+            editor.CaretWidth = UiDpi.Px(1);
             try { editor.SetSelectionBackColor(true, p.EditorSel); editor.SetSelectionForeColor(false, p.Text); } catch { }
             editor.Margins[0].Type = MarginType.Number;
-            editor.Margins[0].Width = Math.Max(42, (int)(32 + Math.Log10(Math.Max(10, editor.Lines.Count)) * 9));
+            editor.Margins[0].Width = UiDpi.Px(Math.Max(42, (int)(32 + Math.Log10(Math.Max(10, editor.Lines.Count)) * 9)));
             editor.Margins[0].BackColor = p.EditorGutter;
             editor.Margins[0].Sensitive = false;
             editor.Margins[1].Width = 0;
@@ -459,17 +464,17 @@ namespace FileMeow.Native
             if (markdown && mode == "split")
             {
                 int half = Math.Max(80, Width / 2);
-                editor.Bounds = new Rectangle(0, 0, half - 1, Height);
+                editor.Bounds = UiDpi.P(new Rectangle(0, 0, half - 1, Height));
                 preview.Bounds = new Rectangle(half + 1, 0, Math.Max(0, Width - half - 1), Height);
             }
             else if (markdown && mode == "preview")
             {
-                editor.Bounds = new Rectangle(0, 0, Width, Height);
+                editor.Bounds = UiDpi.P(new Rectangle(0, 0, Width, Height));
                 preview.Bounds = new Rectangle(0, 0, Width, Height);
             }
             else
             {
-                editor.Bounds = new Rectangle(0, 0, Width, Height);
+                editor.Bounds = UiDpi.P(new Rectangle(0, 0, Width, Height));
                 preview.Bounds = new Rectangle(0, 0, Width, Height);
             }
         }
@@ -486,7 +491,8 @@ namespace FileMeow.Native
             if (markdown && mode == "split")
             {
                 int x = Width / 2;
-                using (Pen pen = new Pen(Palette.Current.Border)) e.Graphics.DrawLine(pen, x, 0, x, Height);
+                Graphics g = UiDpi.BeginPaint(e.Graphics);
+                using (Pen pen = new Pen(Palette.Current.Border)) g.DrawLine(pen, x, 0, x, Height);
             }
         }
 

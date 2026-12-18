@@ -80,19 +80,15 @@ namespace FileMeow.Native
             try
             {
                 Application.DoEvents(); Thread.Sleep(180); Application.DoEvents();
-                IntPtr old = SetThreadDpiAwarenessContext(new IntPtr(-4));
-                uint dpi = 96;
-                try { dpi = GetDpiForSystem(); } catch { }
-                SetThreadDpiAwarenessContext(old);
-                float scale = dpi / 96f; if (scale < 1f) scale = 1f;
-                Rectangle logical = form.Bounds;
-                int pw = Math.Max(1, (int)Math.Round(logical.Width * scale));
-                int ph = Math.Max(1, (int)Math.Round(logical.Height * scale));
+                Rectangle physical = form.Bounds;
+                int pw = Math.Max(1, physical.Width);
+                int ph = Math.Max(1, physical.Height);
                 using (Bitmap full = new Bitmap(pw, ph))
                 {
                     using (Graphics g = Graphics.FromImage(full))
-                        g.CopyFromScreen((int)Math.Round(logical.X * scale), (int)Math.Round(logical.Y * scale), 0, 0, new Size(pw, ph), CopyPixelOperation.SourceCopy);
-                    using (Bitmap small = new Bitmap(logical.Width, logical.Height))
+                        g.CopyFromScreen(physical.X, physical.Y, 0, 0, new Size(pw, ph), CopyPixelOperation.SourceCopy);
+                    try { full.Save(Path.Combine(outDir, name + "-full.png"), ImageFormat.Png); } catch { }
+                    using (Bitmap small = new Bitmap(UiDpi.Lp(pw), UiDpi.Lp(ph)))
                     {
                         using (Graphics g = Graphics.FromImage(small))
                         {

@@ -21,7 +21,7 @@ namespace FileMeow.Native
     }
 
     /// <summary>Compact owner-drawn list with its own native scrollbar. Used by every sidebar view.</summary>
-    public sealed class ListCanvas : Control
+    public sealed class ListCanvas : DpiControl
     {
         public event Action<CanvasRow, MouseEventArgs> RowClicked;
         public event Action<CanvasRow, MouseEventArgs> RowRightClicked;
@@ -126,14 +126,14 @@ namespace FileMeow.Native
         }
         protected override void OnPaint(PaintEventArgs e)
         {
-            Palette p = Palette.Current; Graphics g = e.Graphics;
+            Palette p = Palette.Current; Graphics g = UiDpi.BeginPaint(e.Graphics);
             g.Clear(p.BgPanel);
             if (rows.Count == 0)
             {
                 string text = emptyText ?? "";
                 if (text.Length > 0)
                 {
-                    Size ts = TextRenderer.MeasureText(text, UiFonts.Body, new Size(Math.Max(80, Width - 40), 1000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+                    Size ts = UiDraw.MeasureText(text, UiFonts.Body, new Size(Math.Max(80, Width - 40), 1000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
                     int ty = Math.Min(Math.Max(20, Height / 5), 110);
                     UiDraw.Text(g, text, UiFonts.Body, p.TextDim, new Rectangle(20, ty, Math.Max(60, Width - 40), ts.Height + 4), TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
                 }

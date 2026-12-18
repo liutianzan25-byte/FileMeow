@@ -26,7 +26,7 @@ namespace FileMeow.Native
             Text = replace ? "查找和替换" : "查找"; FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
             BackColor = p.BgElev; ForeColor = p.Text; Font = UiFonts.Body; KeyPreview = true;
-            ClientSize = new Size(446, replaceMode ? 188 : 150);
+            ClientSize = UiDpi.P(new Size(446, replaceMode ? 188 : 150));
             BuildUi(p);
             try { if (v != null && v.SelectionLength > 0 && v.SelectionLength < 240) findBox.Text = v.SelectedText; } catch { }
             Shown += delegate { findBox.Focus(); findBox.SelectAll(); };
@@ -35,15 +35,15 @@ namespace FileMeow.Native
         }
         private Label MakeLabel(string text, int x, int y, int w)
         {
-            Label l = new Label(); l.Text = text; l.AutoSize = false; l.Bounds = new Rectangle(x, y, w, 24); l.BackColor = Color.Transparent; l.ForeColor = Palette.Current.Text; l.TextAlign = ContentAlignment.MiddleLeft; return l;
+            Label l = new Label(); l.Text = text; l.AutoSize = false; l.Bounds = UiDpi.P(new Rectangle(x, y, w, 24)); l.BackColor = Color.Transparent; l.ForeColor = Palette.Current.Text; l.TextAlign = ContentAlignment.MiddleLeft; return l;
         }
         private void StyleBox(TextBox b, int x, int y, int w)
         {
-            b.Bounds = new Rectangle(x, y, w, 25); b.BackColor = Palette.Current.BgInput; b.ForeColor = Palette.Current.Text; b.BorderStyle = BorderStyle.FixedSingle; b.Font = UiFonts.Body;
+            b.Bounds = UiDpi.P(new Rectangle(x, y, w, 25)); b.BackColor = Palette.Current.BgInput; b.ForeColor = Palette.Current.Text; b.BorderStyle = BorderStyle.FixedSingle; b.Font = UiFonts.Body;
         }
         private void StyleButton(Button b, string text, int x, int y, int w)
         {
-            b.Text = text; b.Bounds = new Rectangle(x, y, w, 28); b.FlatStyle = FlatStyle.Flat; b.BackColor = Palette.Current.BgHover; b.ForeColor = Palette.Current.Text;
+            b.Text = text; b.Bounds = UiDpi.P(new Rectangle(x, y, w, 28)); b.FlatStyle = FlatStyle.Flat; b.BackColor = Palette.Current.BgHover; b.ForeColor = Palette.Current.Text;
             b.FlatAppearance.BorderColor = Palette.Current.BorderStrong; b.FlatAppearance.BorderSize = 1; b.Font = UiFonts.Body; b.UseVisualStyleBackColor = false; b.TabStop = true;
         }
         private void BuildUi(Palette p)
@@ -57,10 +57,10 @@ namespace FileMeow.Native
                 StyleBox(replaceBox, 88, y + 1, 340); Controls.Add(replaceBox);
                 y += 34;
             }
-            caseBox.Text = "区分大小写"; caseBox.AutoSize = true; caseBox.Location = new Point(88, y); caseBox.BackColor = p.BgElev; caseBox.ForeColor = p.Text; Controls.Add(caseBox);
-            wholeBox.Text = "全字匹配"; wholeBox.AutoSize = true; wholeBox.Location = new Point(204, y); wholeBox.BackColor = p.BgElev; wholeBox.ForeColor = p.Text; Controls.Add(wholeBox);
+            caseBox.Text = "区分大小写"; caseBox.AutoSize = true; caseBox.Location = UiDpi.P(new Point(88, y)); caseBox.BackColor = p.BgElev; caseBox.ForeColor = p.Text; Controls.Add(caseBox);
+            wholeBox.Text = "全字匹配"; wholeBox.AutoSize = true; wholeBox.Location = UiDpi.P(new Point(204, y)); wholeBox.BackColor = p.BgElev; wholeBox.ForeColor = p.Text; Controls.Add(wholeBox);
             y += 28;
-            status.AutoSize = false; status.Bounds = new Rectangle(16, y, 410, 20); status.ForeColor = p.TextMuted; status.BackColor = Color.Transparent; status.Font = UiFonts.Small; Controls.Add(status);
+            status.AutoSize = false; status.Bounds = UiDpi.P(new Rectangle(16, y, 410, 20)); status.ForeColor = p.TextMuted; status.BackColor = Color.Transparent; status.Font = UiFonts.Small; Controls.Add(status);
             y += 22;
             int bx = 14;
             StyleButton(prevBtn, "上一个", bx, y, 78); Controls.Add(prevBtn); bx += 84;

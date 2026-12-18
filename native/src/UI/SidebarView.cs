@@ -7,7 +7,7 @@ using FileMeow.Core;
 namespace FileMeow.Native
 {
     /// <summary>Settings view rendered natively inside the sidebar. Rows are clickable and show native popup menus.</summary>
-    public sealed class SettingsPane : ScrollableControl
+    public sealed class SettingsPane : DpiScrollableControl
     {
         public event Action<string, string> SettingChanged;
         public event Action<string> ActionRequested;
@@ -37,7 +37,7 @@ namespace FileMeow.Native
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            Palette p = Palette.Current; Graphics g = e.Graphics;
+            Palette p = Palette.Current; Graphics g = UiDpi.BeginPaint(e.Graphics);
             g.Clear(p.BgPanel);
             hits.Clear();
             int off = AutoScrollPosition.Y;
@@ -81,7 +81,7 @@ namespace FileMeow.Native
         }
         private void DrawHint(Graphics g, Palette p, int x, int w, ref int y, string text)
         {
-            Size ts = TextRenderer.MeasureText(text, UiFonts.Tiny, new Size(w, 1000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+            Size ts = UiDraw.MeasureText(text, UiFonts.Tiny, new Size(w, 1000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
             UiDraw.Text(g, text, UiFonts.Tiny, p.TextDim, new Rectangle(x, y, w, ts.Height + 4), TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
             y += ts.Height + 8;
         }
@@ -182,7 +182,7 @@ namespace FileMeow.Native
     }
 
     /// <summary>Sidebar shell: header, optional search box, list or settings pane.</summary>
-    public sealed class SidebarView : UserControl
+    public sealed class SidebarView : DpiUserControl
     {
         public event Action<CanvasRow, MouseEventArgs> RowClicked;
         public event Action<CanvasRow, MouseEventArgs> RowRightClicked;
@@ -242,7 +242,7 @@ namespace FileMeow.Native
         {
             const int headerH = 46;
             list.Bounds = new Rectangle(0, headerH + (Mode == SidebarMode.Search ? 44 : 0), Width, Math.Max(0, Height - headerH - (Mode == SidebarMode.Search ? 44 : 0)));
-            searchBox.Bounds = new Rectangle(12, headerH + 7, Math.Max(40, Width - 24), 27);
+            searchBox.Bounds = UiDpi.P(new Rectangle(12, headerH + 7, Math.Max(40, Width - 24), 27));
             settingsPane.Bounds = new Rectangle(0, headerH, Width, Math.Max(0, Height - headerH));
         }
         private string GlyphFor(string key)
@@ -251,7 +251,7 @@ namespace FileMeow.Native
         }
         protected override void OnPaint(PaintEventArgs e)
         {
-            Palette p = Palette.Current; Graphics g = e.Graphics; g.Clear(p.BgPanel);
+            Palette p = Palette.Current; Graphics g = UiDpi.BeginPaint(e.Graphics); g.Clear(p.BgPanel);
             using (Pen pen = new Pen(p.Border)) g.DrawLine(pen, Width - 1, 0, Width - 1, Height);
             UiDraw.Text(g, title, UiFonts.Title, p.Text, new Rectangle(16, 6, Width - 90, 24), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
             if (!string.IsNullOrEmpty(subtitle))

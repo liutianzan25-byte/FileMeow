@@ -63,7 +63,7 @@ namespace FileMeow.Native
             grid.EditMode = DataGridViewEditMode.EditOnEnter;
             grid.ClipboardCopyMode = DataGridViewClipboardCopyMode.EnableWithoutHeaderText;
             grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            grid.ColumnHeadersHeight = 32;
+            grid.ColumnHeadersHeight = UiDpi.Px(32);
             grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
             grid.ScrollBars = ScrollBars.Both;
             grid.VirtualMode = false;
@@ -95,8 +95,8 @@ namespace FileMeow.Native
                 DataGridViewTextBoxColumn col = new DataGridViewTextBoxColumn();
                 col.HeaderText = header;
                 col.Name = "c" + c;
-                col.Width = Math.Max(96, Math.Min(260, UiDraw.TextSize(header, UiFonts.Bold).Width + 42));
-                col.MinimumWidth = 64;
+                col.Width = UiDpi.Px(Math.Max(96, Math.Min(260, UiDraw.TextSize(header, UiFonts.Bold).Width + 42)));
+                col.MinimumWidth = UiDpi.Px(64);
                 col.SortMode = DataGridViewColumnSortMode.NotSortable;
                 grid.Columns.Add(col);
             }
@@ -125,13 +125,13 @@ namespace FileMeow.Native
             grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = p.BgElev;
             grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = p.Text;
             grid.ColumnHeadersDefaultCellStyle.Font = UiFonts.Bold;
-            grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
+            grid.ColumnHeadersDefaultCellStyle.Padding = UiDpi.P(new Padding(6, 0, 6, 0));
             grid.DefaultCellStyle.BackColor = p.Bg;
             grid.DefaultCellStyle.ForeColor = p.Text;
             grid.DefaultCellStyle.SelectionBackColor = p.BgSell;
             grid.DefaultCellStyle.SelectionForeColor = p.Text;
             grid.DefaultCellStyle.Font = UiFonts.Body;
-            grid.DefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
+            grid.DefaultCellStyle.Padding = UiDpi.P(new Padding(6, 0, 6, 0));
             grid.AlternatingRowsDefaultCellStyle.BackColor = UiDraw.Mix(p.Bg, p.BgElev, 0.35f);
             grid.AlternatingRowsDefaultCellStyle.ForeColor = p.Text;
             grid.AlternatingRowsDefaultCellStyle.SelectionBackColor = p.BgSell;

@@ -30,7 +30,7 @@ namespace FileMeow.Native
         private bool sidebarVisible = false;
         private SidebarMode sidebarMode = SidebarMode.Explorer;
 
-        private Panel surface, contentHost;
+        private DoubleBufferedPanel surface, contentHost;
         private TopBar topBar;
         private ActivityRail rail;
         private SidebarView sidebar;
@@ -49,7 +49,7 @@ namespace FileMeow.Native
         private readonly Dictionary<TabItem, DateTime> ignoreWatchUntil = new Dictionary<TabItem, DateTime>();
         private bool watchingFormClosed = false;
 
-        private sealed class DoubleBufferedPanel : Panel
+        private sealed class DoubleBufferedPanel : DpiPanel
         {
             public DoubleBufferedPanel() { DoubleBuffered = true; ResizeRedraw = true; }
         }
@@ -78,11 +78,11 @@ namespace FileMeow.Native
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            int initialW = Math.Min(1380, Math.Max(760, wa.Width - 16));
-            int initialH = Math.Min(880, Math.Max(480, wa.Height - 16));
-            Size = new Size(initialW, initialH);
-            MinimumSize = new Size(Math.Min(900, initialW), Math.Min(560, initialH));
-            Padding = new Padding(6);
+            int initialW = Math.Min(1380, Math.Max(760, UiDpi.Lp(wa.Width) - 16));
+            int initialH = Math.Min(880, Math.Max(480, UiDpi.Lp(wa.Height) - 16));
+            Size = UiDpi.P(new Size(initialW, initialH));
+            MinimumSize = UiDpi.P(new Size(Math.Min(900, initialW), Math.Min(560, initialH)));
+            Padding = UiDpi.P(new Padding(6));
             BackColor = Palette.Current.BorderStrong;
             Font = UiFonts.Body;
             AutoScaleMode = AutoScaleMode.None;
@@ -145,7 +145,7 @@ namespace FileMeow.Native
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            int pad = WindowState == FormWindowState.Maximized ? 0 : 6;
+            int pad = WindowState == FormWindowState.Maximized ? 0 : UiDpi.Px(6);
             if (Padding.Left != pad) Padding = new Padding(pad);
             LayoutChildren();
         }
@@ -187,7 +187,7 @@ namespace FileMeow.Native
         {
             if (contentHost == null) return;
             Rectangle r = contentHost.ClientRectangle;
-            foreach (Control c in contentHost.Controls) if (c.Visible) c.Bounds = r;
+            foreach (Control c in contentHost.Controls) if (c.Visible) c.Bounds = UiDpi.P(r);
         }
 
         protected override void WndProc(ref Message m)
@@ -197,7 +197,7 @@ namespace FileMeow.Native
                 long lp = m.LParam.ToInt64();
                 int sx = (short)(lp & 0xFFFF), sy = (short)((lp >> 16) & 0xFFFF);
                 Point pt = PointToClient(new Point(sx, sy));
-                int edge = 6;
+                int edge = UiDpi.Px(6);
                 bool left = pt.X < edge, right = pt.X >= ClientSize.Width - edge, top = pt.Y < edge, bottom = pt.Y >= ClientSize.Height - edge;
                 if (left || right || top || bottom)
                 {

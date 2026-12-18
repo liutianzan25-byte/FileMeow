@@ -130,10 +130,11 @@ namespace FileMeow.Native
             return candidates[candidates.Length - 1];
         }
 
-        // Prefer modern Windows 11 / Noto faces; fall back gracefully on
-        // systems that only ship the classic Microsoft YaHei UI.
-        public static readonly string Family = PickFamily(new string[] { "Noto Sans SC", "Segoe UI Variable Text", "Microsoft YaHei UI" });
-        public static readonly string MonoFamily = PickFamily(new string[] { "Cascadia Mono", "Cascadia Code", "Consolas" });
+        // Match the original 1.1.2 CSS stack: Segoe UI Variable for Latin, with
+        // GDI font linking supplying the Windows CJK face. Older systems fall
+        // back to Segoe UI / Microsoft YaHei UI; Noto Sans SC is the last resort.
+        public static readonly string Family = PickFamily(new string[] { "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Noto Sans SC" });
+        public static readonly string MonoFamily = PickFamily(new string[] { "Cascadia Code", "Cascadia Mono", "Consolas" });
         public static readonly string IconFamily = PickFamily(new string[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" });
 
         public static Font Ui(float size, FontStyle style = FontStyle.Regular)
@@ -191,12 +192,28 @@ namespace FileMeow.Native
         public static void Text(Graphics g, string text, Font font, Color color, Rectangle r, TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding)
         {
             if (string.IsNullOrEmpty(text) || r.Width <= 0 || r.Height <= 0) return;
-            TextRenderer.DrawText(g, text, font, r, color, flags | TextFormatFlags.NoPrefix);
+            float sx = g.Transform.Elements[0];
+            Rectangle rr = Math.Abs(sx - 1f) < 0.001f ? r : new Rectangle((int)Math.Round(r.X * sx), (int)Math.Round(r.Y * sx), (int)Math.Round(r.Width * sx), (int)Math.Round(r.Height * sx));
+            System.Drawing.Drawing2D.GraphicsState state = g.Save();
+            try
+            {
+                g.ResetTransform();
+                TextRenderer.DrawText(g, text, font, rr, color, flags | TextFormatFlags.NoPrefix);
+            }
+            finally { g.Restore(state); }
         }
 
         public static Size TextSize(string text, Font font)
         {
-            return TextRenderer.MeasureText(text ?? "", font, new Size(10000, 10000), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            return MeasureText(text, font, new Size(10000, 10000), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        }
+
+        public static Size MeasureText(string text, Font font, Size proposedLogicalSize, TextFormatFlags flags)
+        {
+            if (font == null) font = UiFonts.Body;
+            Size proposed = new Size(UiDpi.Px(proposedLogicalSize.Width), UiDpi.Px(proposedLogicalSize.Height));
+            Size physical = TextRenderer.MeasureText(text ?? "", font, proposed, flags | TextFormatFlags.NoPrefix);
+            return new Size(UiDpi.Lp(physical.Width), UiDpi.Lp(physical.Height));
         }
 
         public static Color Mix(Color a, Color b, float amount)
@@ -212,7 +229,21 @@ namespace FileMeow.Native
             TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
             if (center) flags |= TextFormatFlags.HorizontalCenter;
             else flags |= TextFormatFlags.Left;
-            TextRenderer.DrawText(g, glyph, font, r, color, flags);
+            Text(g, glyph, font, color, r, flags & ~TextFormatFlags.NoPrefix);
+        }
+
+        /// <summary>Draw an Icon through a bitmap so GDI+ honours the paint transform.</summary>
+        public static void IconImage(Graphics g, Icon icon, Rectangle logicalRect)
+        {
+            if (icon == null || g == null || logicalRect.Width <= 0 || logicalRect.Height <= 0) return;
+            float sx = Math.Abs(g.Transform.Elements[0]);
+            int pw = Math.Max(1, (int)Math.Round(logicalRect.Width * sx));
+            int ph = Math.Max(1, (int)Math.Round(logicalRect.Height * sx));
+            using (Bitmap bmp = new Bitmap(pw, ph))
+            {
+                using (Graphics ig = Graphics.FromImage(bmp)) ig.DrawIcon(icon, new Rectangle(0, 0, pw, ph));
+                g.DrawImage(bmp, logicalRect);
+            }
         }
 
         public static string FormatBytes(long bytes)

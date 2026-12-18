@@ -31,12 +31,12 @@ namespace FileMeow.Native
             BackColor = Palette.Current.Bg;
             listing = ArchiveFormats.ReadListing(tab.Path);
             entries = listing.Entries.OrderBy(delegate(ArchiveEntryInfo e) { return e.IsDirectory ? 0 : 1; }).ThenBy(delegate(ArchiveEntryInfo e) { return e.Name; }, StringComparer.OrdinalIgnoreCase).ToList();
-            list.Dock = DockStyle.Fill; list.BorderStyle = BorderStyle.None; list.DrawMode = DrawMode.OwnerDrawFixed; list.ItemHeight = 32; list.IntegralHeight = false;
+            list.Dock = DockStyle.Fill; list.BorderStyle = BorderStyle.None; list.DrawMode = DrawMode.OwnerDrawFixed; list.ItemHeight = UiDpi.Px(32); list.IntegralHeight = false;
             list.HorizontalScrollbar = false; list.BackColor = Palette.Current.BgPanel; list.ForeColor = Palette.Current.Text;
             list.DrawItem += ListDrawItem; list.SelectedIndexChanged += ListSelectionChanged;
             preview.Dock = DockStyle.Fill; preview.BorderStyle = BorderStyle.None; preview.ReadOnly = true; preview.WordWrap = false; preview.Font = UiFonts.Mono; preview.ScrollBars = RichTextBoxScrollBars.Both;
             preview.BackColor = Palette.Current.EditorBg; preview.ForeColor = Palette.Current.Text; preview.DetectUrls = false;
-            split.Dock = DockStyle.Fill; split.Orientation = Orientation.Vertical; split.SplitterWidth = 1; split.BackColor = Palette.Current.Border;
+            split.Dock = DockStyle.Fill; split.Orientation = Orientation.Vertical; split.SplitterWidth = UiDpi.Px(1); split.BackColor = Palette.Current.Border;
             split.Panel1.BackColor = Palette.Current.BgPanel; split.Panel2.BackColor = Palette.Current.Bg;
             split.Panel1.Controls.Add(list); split.Panel2.Controls.Add(preview);
             Controls.Add(split);
@@ -50,7 +50,7 @@ namespace FileMeow.Native
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            try { split.SplitterDistance = Math.Min(380, Math.Max(190, ClientSize.Width * 42 / 100)); } catch { }
+            try { split.SplitterDistance = UiDpi.Px(Math.Min(380, Math.Max(190, ClientSize.Width * 42 / 100))); } catch { }
         }
 
         private void PaletteChanged(object sender, EventArgs e) { ApplyTheme(); }
@@ -72,21 +72,22 @@ namespace FileMeow.Native
             Palette p = Palette.Current;
             ArchiveEntryInfo entry = entries[e.Index];
             bool sel = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
-            Graphics g = e.Graphics;
-            using (SolidBrush bg = new SolidBrush(sel ? p.BgSell : p.BgPanel)) g.FillRectangle(bg, e.Bounds);
+            Graphics g = UiDpi.BeginPaint(e.Graphics);
+            Rectangle eb = UiDpi.Lp(e.Bounds);
+            using (SolidBrush bg = new SolidBrush(sel ? p.BgSell : p.BgPanel)) g.FillRectangle(bg, eb);
             bool hover = (e.State & DrawItemState.HotLight) == DrawItemState.HotLight;
-            if (sel && !list.Focused) { using (SolidBrush bg = new SolidBrush(p.BgPanel)) g.FillRectangle(bg, e.Bounds); }
-            Rectangle icon = new Rectangle(e.Bounds.X + 10, e.Bounds.Y + 6, 34, 20);
+            if (sel && !list.Focused) { using (SolidBrush bg = new SolidBrush(p.BgPanel)) g.FillRectangle(bg, eb); }
+            Rectangle icon = new Rectangle(eb.X + 10, eb.Y + 6, 34, 20);
             Color accent = entry.IsDirectory ? p.Amber : p.Accent;
             UiDraw.FillRound(g, icon, 5, UiDraw.Alpha(accent, 38));
             UiDraw.Text(g, entry.IsDirectory ? "DIR" : FileClassifier.Badge(FileClassifier.ClassifyByExtension(entry.Name), entry.Name), UiFonts.Tiny, accent, icon, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             string size = entry.IsDirectory ? "文件夹" : UiDraw.FormatBytes(entry.Size);
             Size ss = UiDraw.TextSize(size, UiFonts.Small);
             int sizeW = Math.Max(52, ss.Width + 8);
-            Rectangle nameRect = new Rectangle(e.Bounds.X + 52, e.Bounds.Y, Math.Max(20, e.Bounds.Width - 62 - sizeW), e.Bounds.Height);
+            Rectangle nameRect = new Rectangle(eb.X + 52, eb.Y, Math.Max(20, eb.Width - 62 - sizeW), eb.Height);
             UiDraw.Text(g, entry.Name, UiFonts.Body, p.Text, nameRect, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
-            UiDraw.Text(g, size, UiFonts.Small, p.TextDim, new Rectangle(e.Bounds.Right - sizeW - 6, e.Bounds.Y, sizeW, e.Bounds.Height), TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
-            using (Pen line = new Pen(UiDraw.Mix(p.Border, p.BgPanel, 0.45f))) g.DrawLine(line, e.Bounds.X + 10, e.Bounds.Bottom - 1, e.Bounds.Right - 10, e.Bounds.Bottom - 1);
+            UiDraw.Text(g, size, UiFonts.Small, p.TextDim, new Rectangle(eb.Right - sizeW - 6, eb.Y, sizeW, eb.Height), TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            using (Pen line = new Pen(UiDraw.Mix(p.Border, p.BgPanel, 0.45f))) g.DrawLine(line, eb.X + 10, eb.Bottom - 1, eb.Right - 10, eb.Bottom - 1);
         }
 
         private void ListSelectionChanged(object sender, EventArgs e)
@@ -218,7 +219,7 @@ namespace FileMeow.Native
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            Graphics g = e.Graphics; Palette p = Palette.Current; g.Clear(p.Bg);
+            Graphics g = UiDpi.BeginPaint(e.Graphics); Palette p = Palette.Current; g.Clear(p.Bg);
             Rectangle card = new Rectangle(36, 36, Math.Max(240, Math.Min(640, Width - 72)), 200);
             UiDraw.FillRound(g, card, 14, p.Card); UiDraw.StrokeRound(g, card, 14, p.Border);
             UiDraw.Text(g, "媒体播放已交给系统", UiFonts.Title, p.Text, new Rectangle(card.X + 26, card.Y + 24, card.Width - 52, 28), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);

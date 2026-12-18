@@ -9,7 +9,7 @@ namespace FileMeow.Native
 {
     public enum SidebarMode { Explorer, Search, Recent, Favorites, Outline, Settings }
 
-    public sealed class TopBar : Control
+    public sealed class TopBar : DpiControl
     {
         public event Action<string> Command;
         private string hover = "";
@@ -57,9 +57,9 @@ namespace FileMeow.Native
         protected override void OnPaint(PaintEventArgs e)
         {
             Palette p = Palette.Current;
-            Graphics g = e.Graphics; g.Clear(p.BgTop);
+            Graphics g = UiDpi.BeginPaint(e.Graphics); g.Clear(p.BgTop);
             using (Pen pen = new Pen(p.Border)) g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
-            if (appIcon != null) { try { g.DrawIcon(appIcon, new Rectangle(14, 9, 24, 24)); } catch { } }
+            if (appIcon != null) { try { UiDraw.IconImage(g, appIcon, new Rectangle(14, 9, 24, 24)); } catch { } }
             UiDraw.Text(g, "FileMeow", UiFonts.Title, p.Text, new Rectangle(46, 0, 100, Height), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             string badge = "NATIVE";
             Size bs = UiDraw.TextSize(badge, UiFonts.Tiny);
@@ -108,7 +108,7 @@ namespace FileMeow.Native
         protected override void Dispose(bool disposing) { if (disposing) { Palette.Changed -= PaletteChanged; if (appIcon != null) appIcon.Dispose(); } base.Dispose(disposing); }
     }
 
-    public sealed class ActivityRail : Control
+    public sealed class ActivityRail : DpiControl
     {
         public event Action<SidebarMode> Selected;
         public SidebarMode ActiveMode = SidebarMode.Explorer;
@@ -136,7 +136,7 @@ namespace FileMeow.Native
         }
         protected override void OnPaint(PaintEventArgs e)
         {
-            Palette p = Palette.Current; Graphics g = e.Graphics; g.Clear(p.BgTop);
+            Palette p = Palette.Current; Graphics g = UiDpi.BeginPaint(e.Graphics); g.Clear(p.BgTop);
             using (Pen pen = new Pen(p.Border)) g.DrawLine(pen, Width - 1, 0, Width - 1, Height);
             foreach (KeyValuePair<SidebarMode, Rectangle> b in Buttons())
             {
@@ -161,7 +161,7 @@ namespace FileMeow.Native
         protected override void Dispose(bool disposing) { if (disposing) Palette.Changed -= PaletteChanged; base.Dispose(disposing); }
     }
 
-    public sealed class TabStrip : Control
+    public sealed class TabStrip : DpiControl
     {
         public event Action<TabItem> TabSelected;
         public event Action<TabItem> TabCloseRequested;
@@ -201,7 +201,7 @@ namespace FileMeow.Native
         protected override void OnResize(EventArgs e) { base.OnResize(e); Rebuild(); }
         protected override void OnPaint(PaintEventArgs e)
         {
-            Palette p = Palette.Current; Graphics g = e.Graphics; g.Clear(p.BgPanel);
+            Palette p = Palette.Current; Graphics g = UiDpi.BeginPaint(e.Graphics); g.Clear(p.BgPanel);
             if (layout.Count == 0) { } // Rebuild called by owner
             using (Pen pen = new Pen(p.Border)) g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
             g.SetClip(new Rectangle(0, 0, Width, Height));
@@ -287,7 +287,7 @@ namespace FileMeow.Native
         public BarButton(string key, string label, string icon, bool active, bool enabled) { Key = key; Label = label; Icon = icon; Active = active; Enabled = enabled; }
     }
 
-    public sealed class PathToolbar : Control
+    public sealed class PathToolbar : DpiControl
     {
         public event Action<string> ModeClicked;
         public event Action<string> ActionClicked;
@@ -335,7 +335,7 @@ namespace FileMeow.Native
         }
         protected override void OnPaint(PaintEventArgs e)
         {
-            Palette p = Palette.Current; Graphics g = e.Graphics; g.Clear(p.BgPanel);
+            Palette p = Palette.Current; Graphics g = UiDpi.BeginPaint(e.Graphics); g.Clear(p.BgPanel);
             using (Pen pen = new Pen(p.Border)) g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
             LayoutButtons(g);
             int rightLimit = Width - 12; foreach (KeyValuePair<BarButton, Rectangle> h in hits) rightLimit = Math.Min(rightLimit, h.Value.X);
@@ -377,7 +377,7 @@ namespace FileMeow.Native
         protected override void Dispose(bool disposing) { if (disposing) Palette.Changed -= PaletteChanged; base.Dispose(disposing); }
     }
 
-    public sealed class StatusBar : Control
+    public sealed class StatusBar : DpiControl
     {
         private string left = "就绪", detail = "", cursor = "", right = "";
         private Color tone = Palette.Current.Green;
@@ -396,7 +396,7 @@ namespace FileMeow.Native
         }
         protected override void OnPaint(PaintEventArgs e)
         {
-            Palette p = Palette.Current; Graphics g = e.Graphics; g.Clear(p.BgTop);
+            Palette p = Palette.Current; Graphics g = UiDpi.BeginPaint(e.Graphics); g.Clear(p.BgTop);
             using (Pen pen = new Pen(p.Border)) g.DrawLine(pen, 0, 0, Width, 0);
             using (SolidBrush b = new SolidBrush(tone)) g.FillEllipse(b, 12, Height / 2 - 3, 6, 6);
             Size ls = UiDraw.TextSize(left, UiFonts.Body);

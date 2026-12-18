@@ -7,7 +7,7 @@ using FileMeow.Core;
 namespace FileMeow.Native
 {
     /// <summary>Native GDI+ Markdown reader built on RichTextBox. No HTML, no WebView, no browser process.</summary>
-    public sealed class MarkdownPreview : UserControl
+    public sealed class MarkdownPreview : DpiUserControl
     {
         private sealed class LinkRange
         {
@@ -101,7 +101,7 @@ namespace FileMeow.Native
             Palette p = Palette.Current;
             if (keepScroll && !hasTopChar)
             {
-                try { topCharBeforeRender = box.GetCharIndexFromPosition(new Point(8, 8)); hasTopChar = true; } catch { }
+                try { topCharBeforeRender = box.GetCharIndexFromPosition(new Point(UiDpi.Px(8), UiDpi.Px(8))); hasTopChar = true; } catch { }
             }
             List<LinkRange> newLinks = new List<LinkRange>();
             box.SuspendLayout();
@@ -117,7 +117,7 @@ namespace FileMeow.Native
             box.SelectionFont = GetFont(s.FontSize, false, false, false);
             box.SelectionColor = p.Text;
             box.SelectionBackColor = p.Bg;
-            box.SelectionTabs = new int[] { 180, 360, 540, 720, 900, 1080, 1260, 1440 };
+            box.SelectionTabs = new int[] { UiDpi.Px(180), UiDpi.Px(360), UiDpi.Px(540), UiDpi.Px(720), UiDpi.Px(900), UiDpi.Px(1080), UiDpi.Px(1260), UiDpi.Px(1440) };
             float bodyPx = s.FontSize;
 
             List<MdBlock> blocks = MarkdownParser.Parse(md);
@@ -140,7 +140,7 @@ namespace FileMeow.Native
                     if (bi > 0) Append("\n", GetFont(8, false, false, false), p.Text);
                     AppendInline(PreprocessHeadingText(b.Text), GetFont(size, true, false, false), b.Level <= 2 ? p.Text : p.Text, size, true, false, newLinks, b.Level <= 2 ? p.Accent : p.TextMuted, false);
                     Append("\n", GetFont(bodyPx, false, false, false), p.Text);
-                    if (b.Level <= 2) AppendLine(p.Border, Math.Max(24, box.ClientSize.Width - 120));
+                    if (b.Level <= 2) AppendLine(p.Border, Math.Max(24, UiDpi.Lp(box.ClientSize.Width) - 120));
                 }
                 else if (b.Type == MdBlockType.Paragraph)
                 {
@@ -209,14 +209,14 @@ namespace FileMeow.Native
                                 if (ci < cols - 1) Append("\t", GetFont(bodyPx, false, false, false), p.Text);
                             }
                             Append("\n", GetFont(bodyPx, false, false, false), p.Text);
-                            if (ri == 0) AppendLine(p.AccentSoft, Math.Min(760, Math.Max(180, box.ClientSize.Width - 120)));
+                            if (ri == 0) AppendLine(p.AccentSoft, Math.Min(760, Math.Max(180, UiDpi.Lp(box.ClientSize.Width) - 120)));
                         }
                         Append("\n", GetFont(6, false, false, false), p.Text);
                     }
                 }
                 else if (b.Type == MdBlockType.Rule)
                 {
-                    AppendLine(p.BorderStrong, Math.Max(200, box.ClientSize.Width - 120));
+                    AppendLine(p.BorderStrong, Math.Max(200, UiDpi.Lp(box.ClientSize.Width) - 120));
                     Append("\n", GetFont(8, false, false, false), p.Text);
                 }
             }

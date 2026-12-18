@@ -7,7 +7,7 @@ using FileMeow.Core;
 namespace FileMeow.Native
 {
     /// <summary>First screen (no open tabs): hero, quick actions and visible recents, all GDI+ drawn.</summary>
-    public sealed class WelcomeView : ScrollableControl
+    public sealed class WelcomeView : DpiScrollableControl
     {
         public event Action<string> OpenPath;
         public event Action<string> Command;
@@ -36,7 +36,7 @@ namespace FileMeow.Native
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            Palette p = Palette.Current; Graphics g = e.Graphics; g.Clear(p.Bg);
+            Palette p = Palette.Current; Graphics g = UiDpi.BeginPaint(e.Graphics); g.Clear(p.Bg);
             g.TranslateTransform(0, AutoScrollPosition.Y);
             regions.Clear();
             int W = ClientSize.Width; int x = Math.Max(34, Math.Min(64, W / 16)); int w = Math.Max(320, W - x * 2); int y = 34;
