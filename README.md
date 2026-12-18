@@ -12,214 +12,145 @@
 
 Multi-format Preview · Recent Files · Favorites · Lightweight Editing
 
-[下载 Windows 版](https://github.com/liutianzan25-byte/FileMeow/releases/latest) ·
-[功能](#功能) ·
-[快速开始](#快速开始) ·
-[Development](#development) ·
-[License](#license)
-
 </div>
 
 ---
 
-> **关于 FileMeow 2.0（Rust 重写）**：该实验未达到可用标准，已停止开发并归档（tag `v2.0.0-fail`）。主线为 1.1.x。失败原因见 [复盘](docs/filemeow-2.0-postmortem.md)。
+> **当前主线：FileMeow 3.0 Native**。主窗口、编辑器、预览与文件工作台使用原生
+> .NET WinForms；Word / Excel / PowerPoint 标签页按需在标签内加载系统 WebView2。
+> 不捆绑 Chromium，不启动第二个 FileMeow 窗口。
+>
+> 旧的 Electron 1.1.2 版本和更早的 Rust 2.0 实验都只作为归档保留：
+> tag `v1.1.2-electron-backup` / tag `v2.0.0-fail`。失败复盘见
+> [docs/filemeow-2.0-postmortem.md](docs/filemeow-2.0-postmortem.md)。
 
-FileMeow 是一个面向 AI 时代的**轻量化文件工作台**（Lightweight File Workspace）。
-
-它要做的不是把 AI 塞进你的软件，而是重新定义普通用户每天打开文件时真正需要什么。
-
-Agent 已经可以完成大部分 PPT / Word / Excel，人的工作正在变成「大部分交给 Agent，小部分自己调整」。但传统办公软件为此准备了十年也用不完的功能、层层叠叠的菜单和按钮，界面也因此变得沉重。FileMeow 的出发点很简单：**在保证界面排版美观的同时，不丢失基本的编辑能力，让打开、浏览、修改文件重新变得轻快。**
-
-## 三个关键词
-
-### 一、轻量化
-
-轻量化不只是安装包小、内存占用低，还包括：
-
-- **操作路径短**：`Ctrl+O` 直接打开磁盘任意位置的文件，`Ctrl+P` 模糊搜索，`Ctrl+Shift+P` 命令面板，常用动作不需要翻菜单。
-- **界面干净**：自绘标题栏、单行工具栏、默认关闭的侧栏，打开文件后立即看到内容。
-- **学习成本低**：没有工作目录、没有工程概念，标签页就是全部。
-- **打开即内容**：Markdown、代码、JSON、表格、PDF、Word、PPT 都在一个窗口里原样呈现。
-
-### 二、统一化
-
-支持几十种代码语言，以及 Markdown、Word、Excel、PowerPoint、TXT、HTML、JSON、CSV、PDF、压缩包、Notebook 等格式。用户不需要为了看一眼内容而启动五个不同的软件，也不需要为了一次小修改安装整套 Office。
-
-### 三、文件工作台
-
-收藏文件、最近打开、标签页、快速打开、全文搜索、大纲——这些能力让 FileMeow 不再只是一个「文件预览器」，而是每天都会打开的轻量文件工作台。
-
-> 核心体验：**打开快、找得到、看得清、改得动。**
-
-## 设计原则
-
-过去，软件需要尽可能多地提供功能，因为用户必须亲自完成各种操作。现在，越来越多复杂操作可以交给 AI，软件本身反而可以变得更简单。
-
-FileMeow 试着把软件从「**功能中心**」转向「**内容中心**」：界面为主角让路，基本编辑能力保留，复杂排版交给 Agent，微调留给你。
-
-## 截图
-
-![FileMeow 主界面](docs/images/screenshot-markdown.png)
-
-<p align="center">
-  <img src="docs/images/screenshot-code-dirty.png" width="49%" alt="源码模式与未保存黄点" />
-  <img src="docs/images/screenshot-word.png" width="49%" alt="Word 编辑" />
-</p>
+FileMeow 是一个**轻量化文件工作台**（Lightweight File Workspace）。它把文件打开、
+查看、轻编辑和小范围工作区管理放在一个安静、快速、低占用的窗口里，而不是把一整套
+办公套件搬进内存。
 
 ## 功能
 
-### 多格式预览
-
 | 类别 | 格式 | 能力 |
 | --- | --- | --- |
-| Markdown | `.md` `.markdown` `.mdx` | GFM、目录、任务列表、提示块、代码高亮 |
-| 源代码 | 60+ 语言 | 高亮、行号、语言切换、代码折叠、查找替换、大纲 |
-| JSON | `.json` `.jsonc` `.json5` | 折叠树、键值搜索、格式化、压缩/缩进 |
-| CSV / TSV | `.csv` `.tsv` | 表格网格、排序、筛选、单元格编辑写回 |
-| Excel | `.xlsx` `.xlsm` `.xlsb` `.ods` | 多工作表、网格浏览与编辑 |
-| PDF | `.pdf` | 分页渲染、缩放、适应宽度、文本层、跳页 |
-| Word | `.docx` | 内嵌编辑器、标题大纲、表格、保存 |
-| PowerPoint | `.pptx` | 内嵌编辑器、逐页卡片、备注、图片、保存 |
-| HTML | `.html` `.htm` | sandbox iframe 实时预览、重载、查看源码 |
-| 压缩包 | `.zip` `.jar` `.tar` `.tgz` `.gz` | 条目树、文本条目预览、解压统计 |
-| Notebook | `.ipynb` | 单元格渲染（Markdown / 代码 / 输出） |
-| 其它 | 日志 / diff / 配置 | diff 着色、键值高亮 |
-
-### 轻量编辑
-
-- CodeMirror 5：多标签独立撤销历史、括号匹配、自动闭合、注释、查找替换、跳行、Tab 缩进、自动换行、行号、主题切换。
-- `Ctrl+H` 打开 VS Code 风格查找替换浮层（区分大小写、全字匹配、正则、上一个/下一个、替换、全部替换）。
-- `Ctrl + 鼠标滚轮` 调整正文与源码字号。
-- `Ctrl+S` 原子写入（临时文件 + rename），保留原编码（UTF-8 / UTF-8 BOM / UTF-16 / GBK 等）与 BOM。
-- Word / Excel / PowerPoint 使用内嵌编辑器，关闭前有保存 / 不保存 / 取消提示；未保存的标签会显示**小黄点**。
-- 外部修改：文本文件未修改时自动同步；Office 文件只在状态栏安静提示，不打断编辑。
+| Markdown | `.md` `.markdown` `.mdx` | 原生预览 / 源码 / 分屏、大纲、任务列表与表格 |
+| 源代码 | 60+ 语言 | Scintilla 高亮、行号、折叠、查找替换、多标签独立撤销历史 |
+| 文本 / JSON | `.txt` `.log` `.json` `.jsonc` | 编码检测、原子写回、JSON 高亮 |
+| CSV / TSV | `.csv` `.tsv` | 表格网格、排序、筛选、编辑写回 |
+| Word | `.docx` | 标签内 WebView2 + GenOffice 完整编辑器（标题、段落、表格、格式、保存） |
+| Excel | `.xlsx` `.xlsm` | 标签内 WebView2 富预览：多工作表、表头、筛选、排序与数值渲染 |
+| PowerPoint | `.pptx` | 标签内 WebView2 富预览：逐页卡片、标题正文、图片与备注 |
+| Office 原生回退 | 受支持的 Office 标签 | 工具栏可在「WebView」与「原生只读」之间切换；缺少 WebView2 时自动回退 |
+| PDF | `.pdf` | PDFium 原生分页渲染 |
+| 图片 | `.png` `.jpg` `.jpeg` `.gif` `.bmp` `.webp` `.ico` `.tif` `.tiff` | 原生图片视图、缩放、适应窗口 |
+| 压缩包 | `.zip` `.jar` `.war` `.ear` `.nupkg` `.apk` `.tar` `.gz` `.tgz` | 条目树、文本条目预览 |
+| Notebook / HTML / 其他 | `.ipynb` `.html` `.htm` 等 | JSON 源码 / 受控预览 / 外部打开 |
 
 ### 文件工作台
 
-- 标签栏：拖拽排序、拖出独立窗口、中键/右键关闭、`Ctrl+Tab` / `Ctrl+1…9` 切换、未保存黄点。
-- `Ctrl+O` 从任意磁盘位置打开，`Ctrl+P` 快速打开，`Ctrl+Shift+P` 命令面板。
-- 收藏夹、最近打开（默认保留 3 天）、标签页会话恢复；两者都能在 设置 → 历史记录与恢复 中自定义范围（从不保留 / 从不打开 到一个月）。
-- 资源管理器默认关闭，`Ctrl+B` / `Ctrl+Shift+E` 按需打开，支持筛选与显示隐藏文件。
-- 全文搜索 `Ctrl+Shift+F`、大纲 `Ctrl+Shift+O`。
-- 预览 / 源码 / 分屏三种视图；深色 / 浅色主题 `Ctrl+Shift+L`。
-- 打印 Word / Excel / PPT / PDF / Markdown / 文本 / 表格 / HTML。
+- 标签栏：中键 / 右键关闭、`Ctrl+Tab` / `Ctrl+1…9` 切换、未保存黄点。
+- `Ctrl+O` 打开文件、`Ctrl+P` 快速打开、`Ctrl+Shift+P` 命令面板、`Ctrl+S` 保存。
+- 收藏夹、最近打开与标签会话恢复；保留范围在 设置 → 历史记录与恢复 中调整。
+- 资源管理器默认关闭，`Ctrl+B` / `Ctrl+Shift+E` 按需打开；支持全文搜索和工作区。
+- 深色 / 浅色主题 `Ctrl+Shift+L`，主题会同步到 WebView Office 页面。
+- 设置与 1.x 的 `~/.qoder-file-meow/config.json` 兼容，保留收藏、最近和会话。
 
-## 快速开始
-
-### Windows 安装版
-
-从 [Releases](https://github.com/liutianzan25-byte/FileMeow/releases/latest) 下载 `FileMeow-1.1.1.exe`，双击安装到当前用户目录：
-
-- 安装位置：`%LOCALAPPDATA%\Programs\FileMeow`
-- 创建开始菜单快捷方式、写入「已安装的应用」、注册受支持格式的「打开方式」
-- `.bat` / `.cmd` / `.ps1` / `.sh` / `.bash` 保持 Windows 自己的默认打开方式（双击 `.bat` 仍是直接运行）；右键「打开方式 → FileMeow」仍可用 FileMeow 以文字方式查看和编辑脚本
-- 卸载：Windows 设置 → 应用 → FileMeow，或安装目录中的 `Uninstall.exe --uninstall`
-- 更新：设置 → 更新 → 检查更新。程序会读取本仓库的最新 Release，发现新版本就下载安装包并启动安装程序（未保存的文档会先提示保存；升级会保留设置、收藏与最近记录）
-
-### 从源码运行（开发）
-
-```powershell
-git clone https://github.com/liutianzan25-byte/FileMeow.git
-cd FileMeow
-npm install          # 同时把 CodeMirror / highlight.js / marked / pdf.js / xlsx 等复制到 public/vendor
-npm start            # 浏览器模式：http://127.0.0.1:4799
-npm run desktop      # Electron 桌面窗口
-```
-
-> **Office 运行时**：`office/` 与 `electron/office-hosts.cjs` 是随 Release 分发的预构建第三方 Apache-2.0 运行时（约 85 MB），不提交进源码仓库。需要 Word / Excel / PowerPoint 编辑时，从 [Releases](https://github.com/liutianzan25-byte/FileMeow/releases/latest) 下载 `FileMeow-office-runtime.zip`，解压到项目根目录即可。没有它时其余格式照常使用，Office 标签会提示安装运行时。
-
-### 构建
-
-```powershell
-npm run dist         # 生成便携版 dist/FileMeow/
-npm run installer    # 生成安装包 installer-out/FileMeow-1.1.1.exe（Windows + .NET csc + Python 3）
-```
-
-## 项目结构
+## 3.0 Native 架构
 
 ```text
-electron/          Electron 主进程：无边框窗口、菜单、IPC、内嵌本地服务
-server/index.js    零依赖 HTTP 服务：静态资源、文件 API、SSE 文件监听
-public/            纯前端（ES Module，无构建步骤）
-  js/main.js       工作台外壳：标签、模式、快捷键、事件
-  js/editor.js     CodeMirror 封装（每标签一个 Document）
-  js/preview.js    渲染器注册表
-  js/render/*.js   各格式渲染器与内嵌 Office 宿主
-  js/sidebar.js    资源管理器 / 搜索 / 大纲 / 设置
-  js/quickopen.js  快速打开与命令面板
-scripts/           示例生成、依赖复制、便携打包、安装器、UI 测试
-samples/           21 个示例文件，覆盖所有支持的格式
-templates/         新建空白 Word / Excel / PPT 模板
+native/                 C# WinForms 主程序（不是 Electron）
+  src/Core/             分类、编码、配置、历史、原生 Office 文本解析
+  src/UI/               自绘标题栏、标签、侧栏、设置、快捷操作与测试入口
+  src/Views/            Scintilla、PDFium、图片、Markdown/CSV、Office 原生视图
+    OfficeWebDocumentView.cs   标签内 WebView2 Office 宿主
+  installer/Setup.cs    单文件安装器 / 卸载器
+native/lib/             ScintillaNET、PDFium 与 WebView2 SDK 的最小运行依赖
+webview2/src/Server.cs  复用的本地 C# HTTP 服务与 Word RPC 桥
+webview2/bridge/        GenOffice 的 WebView2 preload 兼容层
+public/office-embed.html + public/js/office-embed.js
+                        Excel / PowerPoint 在 WebView2 中的富预览页面
+office/                 GenOffice 渲染运行时（发布包携带，源码仓库不入库）
+samples/                各格式示例
 ```
 
-- 前端不使用框架与打包器，`index.html` 直接加载 ES Module，便于独立分发。
-- 每个标签持有自己的 `CodeMirror.Doc`，切换标签用 `swapDoc`，撤销历史互不干扰。
-- 渲染器统一签名 `renderXxx(ctx) → { outline, dispose, scrollTop… }`，负责注册大纲与释放资源。
-- 服务端文件接口全部走 `path.resolve` 与本地 Host/Origin 校验，不提供目录穿越。
+### Office WebView2：按需、在标签内
 
-## 测试
+- 只有打开受支持的 Office 标签才会初始化 WebView2；Markdown、代码、PDF、图片与
+  其余原生格式完全不创建浏览器控件。
+- **Word**：加载 `/office/renderer/word.html`，注入 `bridge/word-desktop-shim.js` 与
+  精简工具栏，直接复用 GenOffice 编辑器；打开、编辑、保存回原路径、脏状态和关闭
+  前的保存提示都走同一条桥。
+- **Excel**：加载 `/office-embed.html`，用原版 SheetJS 富预览渲染多工作表、筛选、
+  排序和单元格类型；**PowerPoint** 用原版逐页卡片渲染，支持标题、正文、图片与备注。
+- **不另开窗口**：WebView2 控件属于当前原生标签，切换标签会保留实时编辑器状态。
+- **可回退**：每个 Office 标签的路径栏都有「WebView / 原生只读」切换；系统缺少
+  WebView2 Runtime 时自动使用原生只读文本解析视图。
+- **当前边界**：按照先恢复原版能力、再补编辑引擎的方案，Word 已恢复完整编辑；
+  Excel / PowerPoint 目前在 WebView2 中为只读富预览，尚未移植原 Electron 主进程里的
+  workbook/slides 会话编辑引擎。需要编辑 Excel / PPT 时可继续使用「外部打开」。
 
-仓库自带真实 Electron 运行时 UI 测试：启动无边框窗口，通过 Chromium 输入管线发送真实键盘/鼠标事件，逐步执行脚本并截图。
+更细的实现与验证说明见 [native/README.md](native/README.md) 和
+[webview2/OFFICE-BRIDGE.md](webview2/OFFICE-BRIDGE.md)。
+
+## 构建与运行
+
+要求：Windows 10/11 x64、.NET Framework 4.8（Windows 自带）。构建使用系统自带的
+`csc.exe`，不需要 SDK 或 NuGet。仓库按原约定不提交第三方运行时；如果工作区里还没有
+`office/` 和 `public/vendor/`，先从 Releases 的 `FileMeow-office-runtime.zip` 解压
+并执行 `npm install`（或从已构建工作区复制这些目录）。打开 Office 标签时另需系统
+**WebView2 Runtime**（Windows 11 通常已自带，Windows 10 可从 Microsoft 安装 Evergreen
+Runtime）。
 
 ```powershell
-$env:PEEK_STEPS = "scripts/ui-steps-full.json"
-$env:PEEK_PORT = "4821"
-.\node_modules\electron\dist\electron.exe scripts\ui-test.cjs
+# 编译并组装 dist\FileMeow（原生 exe + Office WebView2 静态资源）
+powershell -ExecutionPolicy Bypass -File native\build.ps1
+
+# 生成安装包 installer-out\FileMeow-3.0.0.exe（自带负载与卸载器）
+powershell -ExecutionPolicy Bypass -File native\build-installer.ps1
+
+# 运行
+dist\FileMeow\FileMeow.exe
 ```
 
-测试步骤文件是 JSON 数组，支持 `click` / `type` / `press` / `js` / `shot` / `reload` / `nodeWrite` 等命令，结果写入 `artifacts/results.json`。
+安装版安装到 `%LOCALAPPDATA%\Programs\FileMeow`，创建开始菜单快捷方式并注册「打开
+方式」；升级会替换旧 Electron 文件并保留设置、收藏和最近记录。卸载可在 Windows
+设置 → 应用 中进行，或运行安装目录里的 `Uninstall.exe --uninstall`。
+
+## 验证
+
+测试入口直接编译在原生程序里，使用隔离的用户目录即可不碰真实配置：
+
+```powershell
+# 50 项核心单元测试
+dist\FileMeow\FileMeow.exe --self-test artifacts\selftest.txt .
+
+$env:FILEMEOW_HOME = (Join-Path (Get-Location) 'artifacts\ui-home')
+dist\FileMeow\FileMeow.exe --ui-test artifacts\ui-shots .
+
+$env:FILEMEOW_HOME = (Join-Path (Get-Location) 'artifacts\office-home')
+dist\FileMeow\FileMeow.exe --office-test artifacts\office-shots .
+```
+
+- `--ui-test`：30 项原生 UI 回归（Markdown、源码、PDF、Office 原生回退、设置、
+  搜索、保存、会话恢复等）。
+- `--office-test`：24 项标签内 WebView2 端到端检查（Excel / PPT 实际渲染内容、Word
+  真实插入文字并保存、页内保存按钮、标签切换保留状态、主题联动、原生回退）。
+- 两个 UI 测试会截图并把结果写到指定目录（`result.txt` 与测试日志）。
 
 ## License
 
 [Apache License 2.0](LICENSE)。Copyright 2026 FileMeow contributors。
 
-FileMeow 的 Office 编辑能力基于 [GenOffice](https://gitcode.com/IntelliOS/GenOffice) / OpenDesk（Apache-2.0，Copyright 2026 Mainfunc, Inc. 与 BitClub），详见 [NOTICE](NOTICE)。所有第三方组件继续遵循各自许可证。
+FileMeow 的 Office 编辑能力基于 [GenOffice](https://gitcode.com/IntelliOS/GenOffice) /
+OpenDesk（Apache-2.0，Copyright 2026 Mainfunc, Inc. 与 BitClub），详见 [NOTICE](NOTICE)。
+WebView2 SDK 的许可文本位于 [native/lib/webview2/NOTICE.txt](native/lib/webview2/NOTICE.txt)
+和 [native/lib/webview2/LICENSE.txt](native/lib/webview2/LICENSE.txt)。所有第三方组件继续
+遵循各自许可证。
 
 ## Acknowledgements
 
-- [Electron](https://www.electronjs.org/)
-- [CodeMirror](https://codemirror.net/)
-- [highlight.js](https://highlightjs.org/)
-- [marked](https://marked.js.org/)
-- [pdf.js](https://mozilla.github.io/pdf.js/)
-- [SheetJS](https://sheetjs.com/)
-- [mammoth.js](https://github.com/mwilliamson/mammoth.js)
-- [fflate](https://github.com/101arrowz/fflate)
-- [DOMPurify](https://github.com/cure53/DOMPurify)
-- [GenOffice / OpenDesk](https://gitcode.com/IntelliOS/GenOffice)
-
----
-
-# Development
-
-FileMeow is a lightweight file workspace for the AI era: **not "AI inside your editor"**, but a rethinking of what people actually need when they open a file.
-
-**Lightweight.** Short paths, clean chrome, instant content. `Ctrl+O` opens any file on disk; `Ctrl+P` quick-opens; `Ctrl+Shift+P` opens the command palette.
-
-**Unified.** Markdown, 60+ programming languages, JSON, CSV, Excel, PDF, Word, PowerPoint, HTML, archives and Notebooks in one window — no app switching just to read a file.
-
-**A file workspace.** Favorites, recents, persistent tabs, full-text search, outline, split view, tear-off windows. Built for the workflow where an agent does most of the document work and you make the final small edits.
-
-## Quick start (English)
-
-```powershell
-git clone https://github.com/liutianzan25-byte/FileMeow.git
-cd FileMeow
-npm install
-npm run desktop      # Electron desktop app
-npm start            # browser mode on http://127.0.0.1:4799
-```
-
-The prebuilt Office runtime (`office/` + `electron/office-hosts.cjs`, Apache-2.0 GenOffice/OpenDesk) is distributed as `FileMeow-office-runtime.zip` on the Releases page because of its size. Extract it at the repository root to enable Word / Excel / PowerPoint editing; all other formats work without it.
-
-End users can simply download `FileMeow-1.1.1.exe` from the latest Release (Windows, per-user install). Installed builds can update themselves from Settings → 更新 → 检查更新.
-
-## Why FileMeow?
-
-Agent workflows are changing document creation: most of a deck, report or spreadsheet is generated, and people only adjust the last 20%. Traditional office suites are optimized for the opposite world — thousands of commands, dense ribbons, heavy startup. FileMeow keeps the beautiful, quiet parts of a modern editor and the basic editing you actually need, and hands the complex work to your agent.
-
-The core experience is simple: **open fast, find it, see it clearly, change what matters.**
-
-## License
-
-Apache-2.0. Office editing is powered by GenOffice / OpenDesk under the Apache License 2.0; see [NOTICE](NOTICE) for attribution.
+- [Microsoft Edge WebView2](https://learn.microsoft.com/microsoft-edge/webview2/)
+- [PDFium](https://pdfium.googlesource.com/pdfium/) / PdfiumViewer / ScintillaNET
+- [highlight.js](https://highlightjs.org/) / [marked](https://marked.js.org/)
+- [pdf.js](https://mozilla.github.io/pdf.js/) / [SheetJS](https://sheetjs.com/)
+- [mammoth.js](https://github.com/mwilliamson/mammoth.js) / [fflate](https://github.com/101arrowz/fflate)
+- [DOMPurify](https://github.com/cure53/DOMPurify) / [GenOffice / OpenDesk](https://gitcode.com/IntelliOS/GenOffice)

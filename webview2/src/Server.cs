@@ -103,6 +103,10 @@ namespace FileMeow.WebView2
         // file-watch SSE so neither channel has to understand the other's payload.
         readonly List<Stream> _officeSse = new List<Stream>();
         readonly object _officeSseLock = new object();
+        // Shared by the host window and every Office editor.  The original H5
+        // host always answered "dark"; the native shell now owns light/dark and
+        // pushes it through the same SSE channel.
+        volatile string _officeTheme = "dark";
         readonly Dictionary<string, FileSystemWatcher> _watchers = new Dictionary<string, FileSystemWatcher>(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> _ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -756,7 +760,7 @@ namespace FileMeow.WebView2
             {
                 var body = ReadJson(req);
                 string theme = Str(body, "theme") == "light" ? "light" : "dark";
-                BroadcastOffice("app:theme-changed", theme);
+                SetOfficeTheme(theme);
                 SendJson(stream, new HttpResponse(), new Dictionary<string, object> { { "ok", true }, { "theme", theme } }, head);
                 return;
             }
@@ -1139,7 +1143,7 @@ namespace FileMeow.WebView2
         {
             switch (channel)
             {
-                case "app:get-theme": return "dark";
+                case "app:get-theme": return _officeTheme;
                 case "app:get-document-theme": return "follow";
                 case "app:get-language": return "zh";
                 case "app:get-auto-save-default": return new Dictionary<string, object> { { "on", false }, { "updatedAt", 0 } };
@@ -1492,6 +1496,15 @@ namespace FileMeow.WebView2
                 }
             }
         }
+
+        /// <summary>Update the theme used by later editor pages and notify live ones.</summary>
+        public void SetOfficeTheme(string theme)
+        {
+            _officeTheme = theme == "light" ? "light" : "dark";
+            BroadcastOffice("app:theme-changed", _officeTheme);
+        }
+
+        public string OfficeTheme { get { return _officeTheme; } }
 
         /// <summary>
         /// Bridge test page for a normal browser: the host injects the shim into

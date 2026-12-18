@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'">
+<title>FileMeow Office</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/preview.css">
+<style>
+  html, body { height: 100%; }
+  #office-embed-root { height: 100%; width: 100%; overflow: hidden; }
+  #office-embed-root > .viewer { height: 100%; }
+  .office-embed-error {
+    height: 100%; display: flex; align-items: center; justify-content: center;
+    padding: 28px; box-sizing: border-box; background: var(--bg);
+  }
+  .office-embed-error > div {
+    max-width: 540px; padding: 22px 24px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-1);
+  }
+  .office-embed-error h3 { margin: 0 0 10px; font-size: 15px; color: var(--txt); }
+  .office-embed-error p { margin: 0; color: var(--txt-2); font-size: 12.5px; line-height: 1.7; word-break: break-word; }
+</style>
+</head>
+<body>
+<div id="office-embed-root"></div>
+<div class="toasts" id="toasts"></div>
+<script type="module" src="js/office-embed.js"></script>
+</body>
+</html>

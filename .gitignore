@@ -1,4 +1,4 @@
-﻿node_modules/
+node_modules/
 public/vendor/
 office/
 electron/office-hosts.cjs
@@ -18,8 +18,8 @@ native/webview-probe/.build-temp/
 native/webview-probe/wv2-data/
 webview2/sdk/
 webview2/build/
+native/installer/build/
 webview2/*.nupkg
 webview2/*.zip
 webview2/probe/*.exe
 webview2/probe/*.dll
-

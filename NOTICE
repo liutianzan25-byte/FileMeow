@@ -27,5 +27,14 @@ Additional third-party components used by FileMeow:
   DOMPurify                Apache-2.0 OR MPL-2.0
   iconv-lite               MIT
 
+Additional native components bundled with the native distribution:
+
+  Microsoft Edge WebView2 SDK (managed assemblies and loader)
+                           BSD-3-Clause; see native/lib/webview2/LICENSE.txt
+                           and native/lib/webview2/NOTICE.txt
+  ScintillaNET             see the upstream ScintillaNET license
+  PdfiumViewer             Apache-2.0
+  PDFium                   BSD-3-Clause / Apache-2.0 (upstream)
+
 All third-party components remain under their respective licenses. See the
 LICENSE files shipped with each component for the full text.

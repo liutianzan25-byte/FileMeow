@@ -230,7 +230,9 @@ function buildGrid(ctx, opts) {
     onclick: () => { sortCol = -1; sortDir = 1; filter = ''; searchInput.value = ''; recompute(); paint(); },
   });
 
-  toolbar.append(
+  // Element.append() stringifies null/false (unlike util.el's kid handling),
+  // so optional toolbar controls must be filtered out before appending.
+  toolbar.append(...[
     el('span', { class: 'chip is-accent', html: `${icon('table')}<span>${esc(opts.label || '表格')}</span>` }),
     countLabel,
     el('span', { class: 'spacer' }),
@@ -239,7 +241,7 @@ function buildGrid(ctx, opts) {
     headerBtn,
     opts.editable === false ? null : editBtn,
     resetBtn,
-  );
+  ].filter(Boolean));
 
   detail.innerHTML = `${icon('info')}<span>点击单元格查看完整内容${opts.editable === false ? '' : '，双击可直接编辑'}</span>`;
   computeTypes();

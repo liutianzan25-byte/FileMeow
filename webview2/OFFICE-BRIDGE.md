@@ -491,3 +491,30 @@ from two rounds ago: it verifies the *packaged* app, not the source tree.
 
 Suite totals: 18 static + 34 UI API + 21 office bridge = **73 checks**, all green
 via `scripts\run-tests.ps1`.
+
+## Final native integration (in-tab WebView2)
+
+The production FileMeow 3.0 shell now lives in `native/` and embeds WebView2 per Office
+tab instead of launching this folder's standalone window. The same C# `HttpServer`
+from `src/Server.cs` runs in-process for its loopback endpoints and Word RPC bridge.
+
+- **Word**: the tab navigates directly to `/office/renderer/word.html`, receives the
+  injected `bridge/word-desktop-shim.js` and `public/js/render/compact/word.js`, and
+  edits/saves through the existing RPC bridge. `OfficeWebDocumentView` polls
+  `window.__fpDocHash()`, wraps `__fpSave` to notice in-page saves, and synchronises the
+  native tab dot, save button and close confirmation with the real document signature.
+- **Excel / PowerPoint**: `/office-embed.html` plus `public/js/office-embed.js` hosts
+  the original FileMeow `renderSheet` (SheetJS) and `renderPptx` (slide cards) renderers
+  inside the tab. No complete FileMeow web shell, companion executable or bundled
+  Chromium is loaded. These two formats are rich **read-only previews** for now;
+  editing requires the host-side workbook/slides engines documented above as out of
+  scope for the WebView2 bridge.
+- Switching a tab between WebView and the native parser is available for all supported
+  Office labels; if WebView2 Runtime is missing, the native read-only view is automatic.
+- The HTTP theme state is no longer hard-coded dark: `SetOfficeTheme()` drives both
+  `app:get-theme` and the `app:theme-changed` SSE event used by the Word editor.
+
+The native verification harness (`FileMeow.exe --office-test`) covers the real files
+through a live WebView2 window (24 checks): rendered Excel rows/sheets, PowerPoint slide
+cards, Word edit + save round-trip, in-page save button, tab switching, native fallback
+and light theme. See `native/README.md` for build and test commands.
