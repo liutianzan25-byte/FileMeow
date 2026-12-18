@@ -42,15 +42,15 @@ namespace FileMeow.Native
             int W = ClientSize.Width; int x = Math.Max(34, Math.Min(64, W / 16)); int w = Math.Max(320, W - x * 2); int y = 34;
             UiDraw.Text(g, "LIGHTWEIGHT FILE WORKSPACE", UiFonts.Small, p.Accent, new Rectangle(x, y, w, 20), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             y += 24;
-            using (Font hero = new Font("Microsoft YaHei UI", 31F, FontStyle.Bold))
+            using (Font hero = new Font(UiFonts.Family, 31F, FontStyle.Bold))
                 UiDraw.Text(g, "FileMeow", hero, p.Text, new Rectangle(x, y, w, 60), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             y += 64;
             UiDraw.Text(g, "打开快、找得到、看得清、改得动。", UiFonts.Section, p.TextMuted, new Rectangle(x, y, w, 32), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             y += 44;
             int chipX = x;
-            chipX = DrawChip(g, p, chipX, y, "原生 Win32 界面");
+            chipX = DrawChip(g, p, chipX, y, "原生界面");
             chipX = DrawChip(g, p, chipX, y, "单进程");
-            chipX = DrawChip(g, p, chipX, y, "无 Chromium / Electron / WebView");
+            chipX = DrawChip(g, p, chipX, y, "Office 按需 WebView2");
             y += 56;
 
             UiDraw.Text(g, "快速开始", UiFonts.Title, p.Text, new Rectangle(x, y, w, 26), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);

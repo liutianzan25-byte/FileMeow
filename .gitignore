@@ -19,6 +19,7 @@ native/webview-probe/wv2-data/
 webview2/sdk/
 webview2/build/
 native/installer/build/
+native/office-host/cache/
 webview2/*.nupkg
 webview2/*.zip
 webview2/probe/*.exe

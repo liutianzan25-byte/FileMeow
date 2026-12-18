@@ -39,7 +39,7 @@ namespace FileMeow.Native
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             BackColor = Palette.Current.BgElev;
             input.BorderStyle = BorderStyle.None;
-            input.Font = new Font("Microsoft YaHei UI", 11F);
+            input.Font = new Font(UiFonts.Family, 11F);
             input.BackColor = Palette.Current.BgInput; input.ForeColor = Palette.Current.Text;
             input.TextChanged += delegate { if (!suppressText) Filter(); };
             input.KeyDown += InputKeyDown;

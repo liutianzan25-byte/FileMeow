@@ -176,7 +176,9 @@ namespace FileMeow.Native
         private readonly Button retryButton = new Button();
         private readonly JavaScriptSerializer json = new JavaScriptSerializer();
         private readonly string engineKind;
+        private readonly string pageId = Guid.NewGuid().ToString("N");
         private readonly bool editable;
+        private readonly bool fullEditor;
         private readonly string originalPath;
         private CoreWebView2 core;
         private bool initRequested;
@@ -211,14 +213,19 @@ namespace FileMeow.Native
             {
                 if (failed || errorText.Length > 0) return "WebView2 Office 不可用 · 可切换原生预览";
                 if (!ready) return "WebView2 Office 正在加载…";
-                if (editable)
+                if (fullEditor)
                 {
-                    return "WebView2 Word 编辑器 · " + (IsDirty ? "有未保存修改" : "已保存")
+                    return "WebView2 " + EngineLabel + " 编辑器 · " + (IsDirty ? "有未保存修改" : "已保存")
                         + (readyDetail.Length > 0 ? " · " + readyDetail : "");
                 }
-                return (engineKind == "slides" ? "PowerPoint" : "Excel") + " WebView2 富预览 · 只读"
+                return EngineLabel + " WebView2 富预览 · 只读"
                     + (readyDetail.Length > 0 ? " · " + readyDetail : "");
             }
+        }
+
+        private string EngineLabel
+        {
+            get { return engineKind == "word" ? "Word" : (engineKind == "slides" ? "PowerPoint" : "Excel"); }
         }
 
         public override string CursorDetail
@@ -226,7 +233,7 @@ namespace FileMeow.Native
             get
             {
                 if (failed) return "WebView2 不可用 · 可切换原生只读预览";
-                if (editable) return "WebView2 · Ctrl+S 保存 · Ctrl+Z/Y 撤销/重做";
+                if (fullEditor) return "WebView2 · Ctrl+S 保存 · Ctrl+Z/Y 撤销/重做";
                 return "WebView2 富预览 · 只读";
             }
         }
@@ -244,7 +251,8 @@ namespace FileMeow.Native
             originalPath = tab.Path ?? "";
             string ext = FileClassifier.ExtOf(originalPath);
             engineKind = ext == "docx" ? "word" : (ext == "pptx" ? "slides" : "sheets");
-            editable = engineKind == "word";
+            fullEditor = engineKind == "word" || OfficeEditHost.IsAvailable();
+            editable = fullEditor;
             BackColor = Palette.Current.Bg;
             DoubleBuffered = true;
 
@@ -258,11 +266,11 @@ namespace FileMeow.Native
             failurePanel.Visible = false;
             failureTitle.Text = "Office WebView2 模块暂时不可用";
             failureTitle.AutoSize = false;
-            failureTitle.Font = new Font("Microsoft YaHei UI", 13f, FontStyle.Bold);
+            failureTitle.Font = new Font(UiFonts.Family, 13f, FontStyle.Bold);
             failureTitle.ForeColor = Palette.Current.Text;
             failureDetail.AutoSize = false;
             failureDetail.ForeColor = Palette.Current.TextMuted;
-            failureDetail.Font = new Font("Microsoft YaHei UI", 9.5f);
+            failureDetail.Font = new Font(UiFonts.Family, 9.5f);
             fallbackButton.Text = "使用原生只读预览";
             fallbackButton.FlatStyle = FlatStyle.Flat;
             fallbackButton.BackColor = Palette.Current.Card;
@@ -325,8 +333,9 @@ namespace FileMeow.Native
         {
             if (disposed) return;
             string theme = Palette.Current.IsLight ? "light" : "dark";
-            OfficeWebHost.SetTheme(theme);
-            if (ready && core != null && !editable)
+            if (fullEditor && engineKind != "word") OfficeEditHost.SetTheme(theme);
+            else OfficeWebHost.SetTheme(theme);
+            if (ready && core != null && !fullEditor)
             {
                 try { core.ExecuteScriptAsync("window.__officeSetTheme && window.__officeSetTheme('" + theme + "')"); } catch { }
             }
@@ -387,6 +396,12 @@ namespace FileMeow.Native
                     throw lastError ?? new InvalidOperationException("CoreWebView2 初始化失败");
 
                 core = web.CoreWebView2;
+                bool nodeEditor = fullEditor && engineKind != "word";
+                if (nodeEditor)
+                {
+                    try { OfficeEditHost.EnsureStarted(); }
+                    catch (Exception ex) { Fail("Office 编辑宿主启动失败：" + ex.Message); return; }
+                }
                 core.Settings.AreDevToolsEnabled = true;
                 core.Settings.IsStatusBarEnabled = false;
                 core.Settings.AreBrowserAcceleratorKeysEnabled = true;
@@ -396,35 +411,62 @@ namespace FileMeow.Native
                 core.NavigationCompleted += OnNavigationCompleted;
                 core.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs e) { e.Handled = true; };
                 core.DownloadStarting += delegate(object s, CoreWebView2DownloadStartingEventArgs e) { e.Cancel = true; };
-
-                await core.AddScriptToExecuteOnDocumentCreatedAsync(HostBridgeScript);
-                string bridgeDir = Path.Combine(found, "bridge");
-                if (Directory.Exists(bridgeDir))
+                if (engineKind == "slides" && nodeEditor)
                 {
-                    string[] shims = Directory.GetFiles(bridgeDir, "*.js");
-                    Array.Sort(shims, StringComparer.OrdinalIgnoreCase);
-                    foreach (string shim in shims)
-                        await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(shim, Encoding.UTF8));
+                    core.AddWebResourceRequestedFilter("genoffice-slide-media://*", CoreWebView2WebResourceContext.All);
+                    core.WebResourceRequested += OnWebResourceRequested;
+                }
+
+                if (nodeEditor)
+                {
+                    string browserPreload = Path.Combine(found, "office-host", "browser-" + engineKind + ".js");
+                    if (!File.Exists(browserPreload)) { Fail("缺少 Office 预加载桥：" + browserPreload); return; }
+                    await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(browserPreload, Encoding.UTF8));
+                }
+                else
+                {
+                    await core.AddScriptToExecuteOnDocumentCreatedAsync(HostBridgeScript);
+                    if (engineKind == "word")
+                    {
+                        string bridgeDir = Path.Combine(found, "bridge");
+                        if (Directory.Exists(bridgeDir))
+                        {
+                            string[] shims = Directory.GetFiles(bridgeDir, "*.js");
+                            Array.Sort(shims, StringComparer.OrdinalIgnoreCase);
+                            foreach (string shim in shims)
+                                await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(shim, Encoding.UTF8));
+                        }
+                    }
                 }
                 if (disposed) return;
 
                 string theme = Palette.Current.IsLight ? "light" : "dark";
-                OfficeWebHost.SetTheme(theme);
+                if (nodeEditor) OfficeEditHost.SetTheme(theme);
+                else OfficeWebHost.SetTheme(theme);
                 string token = Guid.NewGuid().ToString("N");
                 loadGeneration++;
                 string relative;
-                if (editable)
+                string navigateUrl;
+                if (nodeEditor)
+                {
+                    relative = "/office/renderer/" + engineKind + ".html?file=" + Uri.EscapeDataString(originalPath)
+                        + "&peekTheme=" + theme + "&hostPage=" + Uri.EscapeDataString(pageId) + "&fpToken=" + token;
+                    navigateUrl = OfficeEditHost.Url(relative);
+                }
+                else if (engineKind == "word")
                 {
                     relative = "/office/renderer/word.html?file=" + Uri.EscapeDataString(originalPath)
                         + "&peekTheme=" + theme + "&fpToken=" + token;
+                    navigateUrl = OfficeWebHost.Url(relative);
                 }
                 else
                 {
                     relative = "/office-embed.html?path=" + Uri.EscapeDataString(originalPath)
                         + "&kind=" + engineKind + "&theme=" + theme + "&fpToken=" + token;
+                    navigateUrl = OfficeWebHost.Url(relative);
                 }
                 loadStartedUtc = DateTime.UtcNow;
-                core.Navigate(OfficeWebHost.Url(relative));
+                core.Navigate(navigateUrl);
                 pollTimer.Start();
             }
             catch (Exception ex)
@@ -439,6 +481,29 @@ namespace FileMeow.Native
             if (IsHandleCreated) BeginInvoke((Action)(delegate { Fail("WebView2 进程异常退出：" + e.ProcessFailedKind); }));
         }
 
+        private void OnWebResourceRequested(object sender, CoreWebView2WebResourceRequestedEventArgs e)
+        {
+            if (disposed || core == null) return;
+            string uri = e.Request == null ? null : e.Request.Uri;
+            if (string.IsNullOrEmpty(uri) || !uri.StartsWith("genoffice-slide-media://", StringComparison.OrdinalIgnoreCase)) return;
+            try
+            {
+                byte[] data;
+                string contentType;
+                if (OfficeEditHost.FetchMedia(uri, out data, out contentType) && data != null)
+                {
+                    MemoryStream stream = new MemoryStream(data, false);
+                    string headers = "Content-Type: " + contentType + "\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\n";
+                    e.Response = core.Environment.CreateWebResourceResponse(stream, 200, "OK", headers);
+                }
+                else
+                {
+                    e.Response = core.Environment.CreateWebResourceResponse(null, 404, "Not Found", "Cache-Control: no-store\r\n");
+                }
+            }
+            catch { }
+        }
+
         private async void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
         {
             if (disposed) return;
@@ -447,15 +512,15 @@ namespace FileMeow.Native
                 Fail("WebView2 页面加载失败：" + e.WebErrorStatus);
                 return;
             }
-            if (!editable) return; // office-embed.js posts "ready" after rendering
+            if (!fullEditor) return; // rich preview posts ready after rendering
             try
             {
-                await Task.Delay(140);
+                await Task.Delay(engineKind == "word" ? 140 : 450);
                 if (disposed || core == null) return;
                 string root = OfficeWebHost.FindRoot();
                 if (root == null) return;
-                string litePath = Path.Combine(root, "public", "js", "render", "compact", "word.js");
-                if (!File.Exists(litePath)) { Fail("缺少 Word 编辑器 UI 脚本。"); return; }
+                string litePath = Path.Combine(root, "public", "js", "render", "compact", engineKind + ".js");
+                if (!File.Exists(litePath)) { Fail("缺少 " + EngineLabel + " 编辑器精简工具栏脚本。"); return; }
                 await core.ExecuteScriptAsync(File.ReadAllText(litePath, Encoding.UTF8));
                 liteInjected = true;
             }
@@ -507,7 +572,22 @@ namespace FileMeow.Native
             {
                 if (!ready && !failed)
                 {
-                    if (editable && liteInjected)
+                    if (fullEditor && engineKind != "word")
+                    {
+                        string probe = "(function(){var r=document.getElementById('root');"
+                            + "return {preload:!!window.__filemeowPreloadInstalled,lite:window.__fpLite||'',mounted:!!(r&&r.childElementCount>0),title:document.title};})()";
+                        string raw = await core.ExecuteScriptAsync(probe);
+                        if (disposed) return;
+                        Dictionary<string, object> info = null;
+                        try { info = json.Deserialize<Dictionary<string, object>>(raw); } catch { }
+                        if (info != null && info.ContainsKey("preload") && JsonBool(info["preload"])
+                            && info.ContainsKey("lite") && Convert.ToString(info["lite"]) == engineKind
+                            && info.ContainsKey("mounted") && JsonBool(info["mounted"]))
+                        {
+                            MarkReady();
+                        }
+                    }
+                    else if (engineKind == "word" && liteInjected)
                     {
                         string probe = "(function(){var app=document.querySelector('.app')||document.querySelector('.app-shell');"
                             + "return {lite:window.__fpLite||'',app:!!app,save:typeof window.__fpSave==='function',body:document.body?document.body.className:''};})()";
@@ -538,7 +618,7 @@ namespace FileMeow.Native
                     }
                 }
 
-                if (ready && editable)
+                if (ready && fullEditor && engineKind == "word")
                 {
                     if (!saveHookInstalled)
                     {
@@ -579,6 +659,11 @@ namespace FileMeow.Native
                             SetDirty(hash != savedHash);
                         }
                     }
+                }
+                else if (ready && fullEditor)
+                {
+                    try { SetDirty(OfficeEditHost.GetDirty(pageId)); }
+                    catch { /* keep the last known dirty state if the sidecar is busy */ }
                 }
             }
             catch { /* navigation in flight or editor is swapping DOM */ }
@@ -651,7 +736,12 @@ namespace FileMeow.Native
                 SetDirty(false);
                 loadStartedUtc = DateTime.UtcNow;
                 string theme = Palette.Current.IsLight ? "light" : "dark";
-                OfficeWebHost.SetTheme(theme);
+                if (fullEditor && engineKind != "word")
+                {
+                    OfficeEditHost.ClosePage(pageId);
+                    OfficeEditHost.SetTheme(theme);
+                }
+                else OfficeWebHost.SetTheme(theme);
                 core.Reload();
                 pollTimer.Start();
                 NotifyStateChanged();
@@ -696,7 +786,14 @@ namespace FileMeow.Native
         /// <summary>Ask the editor for its current signature right now (close path).</summary>
         public void SyncDirtyFromPage()
         {
-            if (!editable || !ready || disposed || core == null) return;
+            if (!fullEditor || ready == false || disposed) return;
+            if (engineKind != "word")
+            {
+                try { SetDirty(OfficeEditHost.GetDirty(pageId)); }
+                catch { /* closing must not discard a known-unsaved document on a status hiccup */ }
+                return;
+            }
+            if (core == null) return;
             string hash = EvalStringSync("window.__fpDocHash ? window.__fpDocHash() : null", 1200);
             if (string.IsNullOrEmpty(hash)) return;
             lastHash = hash;
@@ -706,12 +803,52 @@ namespace FileMeow.Native
 
         public override void SaveTo(string path)
         {
-            if (!editable) throw new NotSupportedException("Excel / PowerPoint WebView 当前为只读富预览，不能直接保存。");
-            if (!ready || disposed || core == null) throw new InvalidOperationException("Word 编辑器仍在加载，请稍后再保存。");
+            if (!fullEditor) throw new NotSupportedException("当前为只读 Office 富预览，不能直接保存。");
+            if (!ready || disposed || core == null) throw new InvalidOperationException(EngineLabel + " 编辑器仍在加载，请稍后再保存。");
             if (!string.Equals(Path.GetFullPath(path), Path.GetFullPath(originalPath), StringComparison.OrdinalIgnoreCase))
-                throw new NotSupportedException("Word WebView 当前只支持保存回原文件。");
-            if (Host != null) Host.MarkSelfWrite(Tab, 6000);
+                throw new NotSupportedException(EngineLabel + " WebView 当前只支持保存回原文件。");
+            if (Host != null) Host.MarkSelfWrite(Tab, 12000);
             DateTime before = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+            if (engineKind != "word")
+            {
+                try { OfficeEditHost.SavePage(pageId); }
+                catch (Exception ex) { throw new InvalidOperationException(ex.Message, ex); }
+                DateTime saveStartedAt = DateTime.UtcNow;
+                DateTime saveWaitUntil = saveStartedAt.AddMilliseconds(15000);
+                bool saveWritten = false;
+                while (DateTime.UtcNow < saveWaitUntil && !disposed)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(55);
+                    try
+                    {
+                        if (File.Exists(path) && File.GetLastWriteTimeUtc(path) > before) { saveWritten = true; break; }
+                    }
+                    catch { }
+                    bool hostClean = false;
+                    try { hostClean = !OfficeEditHost.GetDirty(pageId); } catch { }
+                    if ((DateTime.UtcNow - saveStartedAt).TotalMilliseconds > 500 && hostClean)
+                    {
+                        saveWritten = true;
+                        break;
+                    }
+                }
+                if (!saveWritten) throw new InvalidOperationException("未能确认 " + EngineLabel + " 文档已写入；请稍后重试。");
+                DateTime clearUntil = DateTime.UtcNow.AddMilliseconds(3500);
+                bool dirty = false;
+                bool dirtyKnown = false;
+                while (DateTime.UtcNow < clearUntil && !disposed)
+                {
+                    try { dirty = OfficeEditHost.GetDirty(pageId); dirtyKnown = true; }
+                    catch { break; }
+                    if (!dirty) break;
+                    Application.DoEvents();
+                    Thread.Sleep(80);
+                }
+                SetDirty(dirtyKnown ? dirty : false);
+                if (Host != null) Host.MarkSelfWrite(Tab, 3500);
+                return;
+            }
             string raw = null;
             Task<string> task = core.ExecuteScriptAsync("(function(){try{return !!(window.__fpSave && window.__fpSave());}catch(e){return 'ERR:'+e.message;}})()");
             DateTime until = DateTime.UtcNow.AddMilliseconds(3000);
@@ -794,6 +931,10 @@ namespace FileMeow.Native
                 try { pollTimer.Stop(); pollTimer.Dispose(); } catch { }
                 Palette.Changed -= OnPaletteChanged;
                 try { if (core != null) core.WebMessageReceived -= OnWebMessageReceived; } catch { }
+                if (fullEditor && engineKind != "word")
+                {
+                    try { OfficeEditHost.ClosePage(pageId); } catch { }
+                }
                 try { web.Dispose(); } catch { }
                 try { failurePanel.Dispose(); } catch { }
             }

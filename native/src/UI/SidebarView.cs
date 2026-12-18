@@ -68,7 +68,7 @@ namespace FileMeow.Native
             DrawGroup(g, p, "关于", ref y);
             UiDraw.Text(g, "FileMeow " + AppInfo.Version + " · Native", UiFonts.Bold, p.Text, new Rectangle(x, y, w, 26), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             y += 28;
-            DrawHint(g, p, x, w, ref y, "单进程原生界面 · .NET Framework 4.8 · 不再内置 Chromium / Electron / WebView。");
+            DrawHint(g, p, x, w, ref y, "原生界面 · .NET Framework 4.8 · Office 标签按需使用系统 WebView2，不内置 Chromium。");
             DrawHint(g, p, x, w, ref y, "配置、收藏与最近记录沿用 ~/.qoder-file-meow/config.json。");
             y += 20;
             AutoScrollMinSize = new Size(0, Math.Max(y, 500));

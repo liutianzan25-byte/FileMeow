@@ -83,7 +83,7 @@ namespace FileMeow.Native
             FontStyle style = FontStyle.Regular;
             if (bold) style |= FontStyle.Bold;
             if (italic) style |= FontStyle.Italic;
-            f = new Font(mono ? "Consolas" : "Microsoft YaHei UI", Math.Max(8f, px * 0.75f), style);
+            f = new Font(mono ? UiFonts.MonoFamily : UiFonts.Family, Math.Max(8f, px * 0.75f), style);
             fontCache[key] = f;
             return f;
         }

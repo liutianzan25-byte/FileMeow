@@ -417,7 +417,7 @@ namespace FileMeow.Native
             if (!tab.View.CanSave) { MessageBox.Show(this, "此格式为只读预览，不能另存为。", "FileMeow", MessageBoxButtons.OK, MessageBoxIcon.Information); return false; }
             if (tab.View is OfficeWebDocumentView)
             {
-                MessageBox.Show(this, "Word WebView 编辑器请在页面内使用保存/另存为；当前版本的原生快捷键保存回原文件。", "FileMeow", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "请先使用 Ctrl+S 保存回原文件；另存为对话框尚未接入原生快捷键。", "FileMeow", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return false;
             }
             using (SaveFileDialog dlg = new SaveFileDialog())

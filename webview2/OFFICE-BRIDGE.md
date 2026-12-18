@@ -503,18 +503,22 @@ from `src/Server.cs` runs in-process for its loopback endpoints and Word RPC bri
   edits/saves through the existing RPC bridge. `OfficeWebDocumentView` polls
   `window.__fpDocHash()`, wraps `__fpSave` to notice in-page saves, and synchronises the
   native tab dot, save button and close confirmation with the real document signature.
-- **Excel / PowerPoint**: `/office-embed.html` plus `public/js/office-embed.js` hosts
-  the original FileMeow `renderSheet` (SheetJS) and `renderPptx` (slide cards) renderers
-  inside the tab. No complete FileMeow web shell, companion executable or bundled
-  Chromium is loaded. These two formats are rich **read-only previews** for now;
-  editing requires the host-side workbook/slides engines documented above as out of
-  scope for the WebView2 bridge.
+- **Excel / PowerPoint — full editing now implemented**: the tab loads the original
+  `/office/renderer/sheets.html` / `slides.html` and the compiled Electron preloads are
+  executed against a browser-side `ipcRenderer` facade. A loopback-only Node sidecar
+  (`native/office-host`) runs the genuine GenOffice main-process host bundles under a
+  small Electron facade, so workbook sessions, XLSX journal saves, PPTX edit ops,
+  media, undo/redo and saving work without launching Electron or Chromium. The native
+  app owns dirty state, read-back, theme and lifecycle; details are in `native/README.md`.
+  `/office-embed.html` remains as a read-only rich-preview fallback if `office-host` is
+  not present in a partial development build.
 - Switching a tab between WebView and the native parser is available for all supported
   Office labels; if WebView2 Runtime is missing, the native read-only view is automatic.
 - The HTTP theme state is no longer hard-coded dark: `SetOfficeTheme()` drives both
   `app:get-theme` and the `app:theme-changed` SSE event used by the Word editor.
 
 The native verification harness (`FileMeow.exe --office-test`) covers the real files
-through a live WebView2 window (24 checks): rendered Excel rows/sheets, PowerPoint slide
-cards, Word edit + save round-trip, in-page save button, tab switching, native fallback
-and light theme. See `native/README.md` for build and test commands.
+through a live WebView2 window (32 checks): an actual Univer cell edit saved back into
+XLSX, editing slide text, adding a slide and embedded media in the slides editor, saving a 4-slide PPTX,
+Word edit + save round-trip, in-page save button, tab switching, native fallback and
+light theme. See `native/README.md` for build and test commands.

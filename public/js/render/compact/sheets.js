@@ -49,7 +49,7 @@
         background: var(--chrome-bg, var(--surface, #1e1e1e));
         color: var(--text, #e4e4e4);
         border-bottom: 1px solid var(--border, #3a3a3a);
-        font: 12.5px/1 "Segoe UI", "Microsoft YaHei", sans-serif; user-select: none;
+        font: 12.5px/1 "Segoe UI Variable Text", "Noto Sans SC", "Microsoft YaHei UI", sans-serif; user-select: none;
       }
       #fp-office-bar .fp-ico {
         width: 28px; height: 28px; padding: 0; border: 0; border-radius: 4px;
@@ -141,6 +141,9 @@
     }
     return null;
   }
+  // Exposed for the native/WebView2 integration and its end-to-end checks:
+  // the compact toolbar already owns this lookup helper.
+  window.__fpUniverApi = findUniverApi;
 
   function cfvoValue(v) {
     const value = v && v.value !== null && v.value !== undefined && v.value !== '' ? Number(v.value) : null;

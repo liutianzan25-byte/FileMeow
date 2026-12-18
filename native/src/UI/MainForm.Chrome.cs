@@ -446,7 +446,7 @@ namespace FileMeow.Native
                 case "update": NativeMethods.OpenUrl(AppInfo.ReleasesUrl); break;
                 case "github": NativeMethods.OpenUrl(AppInfo.RepoUrl); break;
                 case "about":
-                    MessageBox.Show(this, "FileMeow " + AppInfo.Version + " · Native\n\n" + AppInfo.TagLine + "\n\n原生 WinForms + Scintilla 编辑器 + PDFium，不再使用 Electron / Chromium / WebView。\n单进程运行；常用功能不依赖网络。\n\nElectron 1.1.2 备份：GitHub tag v1.1.2-electron-backup\n仓库：" + AppInfo.RepoUrl + "\n\n配置文件：~/.qoder-file-meow/config.json", "关于 FileMeow", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(this, "FileMeow " + AppInfo.Version + " · Native\n\n" + AppInfo.TagLine + "\n\n原生 WinForms 主窗口 + Scintilla 编辑器 + PDFium；Word / Excel / PowerPoint 标签按需使用系统 WebView2（不捆绑 Chromium）。\n只有打开 Office 标签时才启动 WebView2 与 Office 编辑宿主；其余格式保持纯原生。\n\nElectron 1.1.2 备份：GitHub tag v1.1.2-electron-backup\n仓库：" + AppInfo.RepoUrl + "\n\n配置文件：~/.qoder-file-meow/config.json", "关于 FileMeow", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     break;
             }
         }

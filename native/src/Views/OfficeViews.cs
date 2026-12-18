@@ -98,46 +98,46 @@ namespace FileMeow.Native
             {
                 if (b.Type == WordBlockType.Heading)
                 {
-                    if (count > 0) Append("\n", new Font("Microsoft YaHei UI", 6f), p.Text);
+                    if (count > 0) Append("\n", new Font(UiFonts.Family, 6f), p.Text);
                     float size = b.Level <= 1 ? 21f : (b.Level == 2 ? 16f : (b.Level == 3 ? 13.5f : 11.5f));
-                    Append(b.Text + "\n", new Font("Microsoft YaHei UI", size, FontStyle.Bold), b.Level <= 2 ? p.Text : p.Text);
+                    Append(b.Text + "\n", new Font(UiFonts.Family, size, FontStyle.Bold), b.Level <= 2 ? p.Text : p.Text);
                     if (b.Level <= 2)
                     {
-                        Append(new string('─', 72) + "\n", new Font("Consolas", 6.5f), p.AccentSoft);
+                        Append(new string('─', 72) + "\n", new Font(UiFonts.MonoFamily, 6.5f), p.AccentSoft);
                     }
-                    Append("\n", new Font("Microsoft YaHei UI", 6f), p.Text);
+                    Append("\n", new Font(UiFonts.Family, 6f), p.Text);
                 }
                 else if (b.Type == WordBlockType.ListItem)
                 {
                     box.SelectionIndent = 14 + Math.Min(4, b.ListLevel) * 16;
-                    Append("•  ", new Font("Microsoft YaHei UI", basePt), p.Accent);
-                    Append(b.Text + "\n", new Font("Microsoft YaHei UI", basePt), p.Text);
+                    Append("•  ", new Font(UiFonts.Family, basePt), p.Accent);
+                    Append(b.Text + "\n", new Font(UiFonts.Family, basePt), p.Text);
                     box.SelectionIndent = 0;
                 }
                 else if (b.Type == WordBlockType.Table)
                 {
-                    Append("\n", new Font("Microsoft YaHei UI", 4f), p.Text);
+                    Append("\n", new Font(UiFonts.Family, 4f), p.Text);
                     box.SelectionTabs = new int[] { 170, 360, 540, 720, 900, 1080, 1260, 1440 };
                     for (int r = 0; r < b.Rows.Count; r++)
                     {
                         List<string> row = b.Rows[r];
                         for (int c = 0; c < row.Count; c++)
                         {
-                            Append((row[c] ?? "").Replace("\n", " ") , new Font("Microsoft YaHei UI", basePt, r == 0 ? FontStyle.Bold : FontStyle.Regular), r == 0 ? p.Accent : p.Text);
-                            if (c < row.Count - 1) Append("\t", new Font("Microsoft YaHei UI", basePt), p.Text);
+                            Append((row[c] ?? "").Replace("\n", " ") , new Font(UiFonts.Family, basePt, r == 0 ? FontStyle.Bold : FontStyle.Regular), r == 0 ? p.Accent : p.Text);
+                            if (c < row.Count - 1) Append("\t", new Font(UiFonts.Family, basePt), p.Text);
                         }
-                        Append("\n", new Font("Microsoft YaHei UI", basePt), p.Text);
-                        if (r == 0) Append(new string('─', 84) + "\n", new Font("Consolas", 6.5f), p.AccentSoft);
+                        Append("\n", new Font(UiFonts.Family, basePt), p.Text);
+                        if (r == 0) Append(new string('─', 84) + "\n", new Font(UiFonts.MonoFamily, 6.5f), p.AccentSoft);
                     }
-                    Append("\n", new Font("Microsoft YaHei UI", 5f), p.Text);
+                    Append("\n", new Font(UiFonts.Family, 5f), p.Text);
                 }
                 else
                 {
-                    Append(b.Text + "\n\n", new Font("Microsoft YaHei UI", basePt), p.Text);
+                    Append(b.Text + "\n\n", new Font(UiFonts.Family, basePt), p.Text);
                 }
                 count++;
             }
-            if (doc.Blocks.Count == 0) Append("这个 Word 文档没有可显示的正文内容。", new Font("Microsoft YaHei UI", basePt, FontStyle.Italic), p.TextMuted);
+            if (doc.Blocks.Count == 0) Append("这个 Word 文档没有可显示的正文内容。", new Font(UiFonts.Family, basePt, FontStyle.Italic), p.TextMuted);
             box.SelectionStart = 0; box.SelectionLength = 0;
             box.ReadOnly = true;
             box.ResumeLayout();
@@ -242,7 +242,7 @@ namespace FileMeow.Native
             if (key == "webview" && Tab != null && Host != null)
             {
                 Tab.PreferNativeOffice = false;
-                Host.SwitchOfficeViewToWebView(Tab, "已切换到 WebView2 Excel 富预览");
+                Host.SwitchOfficeViewToWebView(Tab, "已切换到 WebView2 Excel 编辑器");
             }
         }
 
@@ -381,7 +381,7 @@ namespace FileMeow.Native
             if (key == "webview" && Tab != null && Host != null)
             {
                 Tab.PreferNativeOffice = false;
-                Host.SwitchOfficeViewToWebView(Tab, "已切换到 WebView2 PowerPoint 富预览");
+                Host.SwitchOfficeViewToWebView(Tab, "已切换到 WebView2 PowerPoint 编辑器");
             }
         }
 
@@ -405,11 +405,11 @@ namespace FileMeow.Native
             int inner = width - 56;
             int h = 24;
             h += UiDraw.TextSize("SLIDE 00 / 00", UiFonts.Small).Height + 9;
-            Font titleFont = new Font("Microsoft YaHei UI", 17F, FontStyle.Bold);
+            Font titleFont = new Font(UiFonts.Family, 17F, FontStyle.Bold);
             Size ts = TextRenderer.MeasureText(s.Title ?? "", titleFont, new Size(inner, 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
             h += Math.Max(30, ts.Height) + 12;
             h += 1 + 16;
-            Font bodyFont = new Font("Microsoft YaHei UI", 10.5F);
+            Font bodyFont = new Font(UiFonts.Family, 10.5F);
             foreach (string line in s.Lines)
             {
                 Size ls = TextRenderer.MeasureText(line ?? "", bodyFont, new Size(inner - 22, 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
@@ -462,13 +462,13 @@ namespace FileMeow.Native
                 string label = "SLIDE " + (i + 1).ToString("00") + " / " + deck.Slides.Count.ToString("00");
                 UiDraw.Text(g, label, UiFonts.Small, p.Accent, new Rectangle(tx, ty, inner, 18), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
                 ty += 22;
-                Font titleFont = new Font("Microsoft YaHei UI", 17F, FontStyle.Bold);
+                Font titleFont = new Font(UiFonts.Family, 17F, FontStyle.Bold);
                 Size titleSize = TextRenderer.MeasureText(s.Title ?? "", titleFont, new Size(inner, 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
                 UiDraw.Text(g, s.Title ?? "", titleFont, p.Text, new Rectangle(tx, ty, inner, Math.Max(30, titleSize.Height)), TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
                 ty += Math.Max(30, titleSize.Height) + 12;
                 using (Pen pen = new Pen(p.Border)) g.DrawLine(pen, tx, ty, tx + inner, ty);
                 ty += 16;
-                Font bodyFont = new Font("Microsoft YaHei UI", 10.5F);
+                Font bodyFont = new Font(UiFonts.Family, 10.5F);
                 foreach (string line in s.Lines)
                 {
                     string clean = line ?? "";

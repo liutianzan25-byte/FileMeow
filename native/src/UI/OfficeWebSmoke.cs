@@ -115,6 +115,44 @@ namespace FileMeow.Native
             return f == null ? null : f.GetValue(obj);
         }
 
+        private static int CountZipEntries(string path, string regex)
+        {
+            try
+            {
+                using (ZipArchive zip = ZipFile.OpenRead(path))
+                {
+                    int n = 0;
+                    System.Text.RegularExpressions.Regex re = new System.Text.RegularExpressions.Regex(regex, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    foreach (ZipArchiveEntry entry in zip.Entries) if (re.IsMatch(entry.FullName)) n++;
+                    return n;
+                }
+            }
+            catch { return -1; }
+        }
+
+        private static bool ZipContainsText(string path, string phrase)
+        {
+            try
+            {
+                using (ZipArchive zip = ZipFile.OpenRead(path))
+                {
+                    foreach (ZipArchiveEntry entry in zip.Entries)
+                    {
+                        if (!entry.FullName.StartsWith("xl/", StringComparison.OrdinalIgnoreCase) && !entry.FullName.StartsWith("ppt/", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (entry.Length > 40 * 1024 * 1024) continue;
+                        using (Stream s = entry.Open())
+                        using (StreamReader r = new StreamReader(s, Encoding.UTF8))
+                        {
+                            string text = r.ReadToEnd();
+                            if (text.IndexOf(phrase, StringComparison.Ordinal) >= 0) return true;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
         public static int Run(string directory, string repoRoot)
         {
             Environment.SetEnvironmentVariable("FILEMEOW_OFFICE_AUTO", "1");
@@ -137,44 +175,96 @@ namespace FileMeow.Native
                 form.TopMost = true; form.Activate(); Pump(300);
 
                 string samples = Path.Combine(repoRoot, "samples");
+                string work = Path.Combine(outDir, "work");
+                Directory.CreateDirectory(work);
 
-                // ---- Excel: original FileMeow rich preview in the native tab ----
-                form.TestOpenFiles(new string[] { Path.Combine(samples, "经营报表.xlsx") });
-                bool excelReady = WaitFor(delegate { OfficeWebDocumentView v = form.TestActiveOfficeWeb; return v != null && v.IsReady; }, 20000);
+                // ---- Excel: full Univer editor hosted by the Node sidecar ----
+                string excelPath = Path.Combine(work, "edit-me.xlsx");
+                File.Copy(Path.Combine(samples, "经营报表.xlsx"), excelPath, true);
+                form.TestOpenFiles(new string[] { excelPath });
+                bool excelReady = WaitFor(delegate { OfficeWebDocumentView v = form.TestActiveOfficeWeb; return v != null && v.IsReady && v.IsEditableEngine; }, 30000);
                 OfficeWebDocumentView excel = form.TestActiveOfficeWeb;
-                Check(excelReady && excel != null && excel.EngineKind == "sheets", "Excel opens in an in-tab WebView2 rich preview", excel == null ? "no web view" : (excel.IsReady ? "ready" : excel.ErrorText));
+                Check(excelReady && excel != null && excel.EngineKind == "sheets", "Excel opens in the full in-tab WebView2 Univer editor", excel == null ? "no web view" : (excel.IsReady ? "ready" : excel.ErrorText));
                 if (excelReady && excel != null)
                 {
-                    string rows = EvalString(excel, "String(document.querySelectorAll('.grid-table tbody tr').length)");
-                    string cell = EvalString(excel, "(document.querySelector('.grid-table tbody tr td:nth-child(4)')||{}).textContent||''");
-                    string bar = EvalString(excel, "(document.querySelector('.grid-toolbar')||{}).innerText||''");
-                    string tabs = EvalString(excel, "String(document.querySelectorAll('.sheet-tab').length)");
-                    Check(rows == "8", "Excel preview renders all data rows", "rows=" + rows);
-                    Check(cell.IndexOf("128.4", StringComparison.Ordinal) >= 0, "Excel preview shows real cell values", "cell=" + cell);
-                    Check(tabs == "2", "Excel preview exposes both worksheets", "tabs=" + tabs);
-                    Check(bar.IndexOf("null", StringComparison.OrdinalIgnoreCase) < 0, "Excel preview toolbar has no literal null labels", bar.Replace("\r", " ").Replace("\n", " "));
-                    Shot("01-excel-webview");
+                    string probe = EvalString(excel,
+                        "(function(){try{var api=window.__fpUniverApi&&window.__fpUniverApi();var wb=api&&api.getActiveWorkbook();var ws=wb&&wb.getActiveSheet();"
+                        + "return (window.__fpLite||'')+'|'+(wb?wb.getSheets().length:0)+'|'+(ws?ws.getSheetName():'')+'|'+(ws?String(ws.getRange('C2').getValue()):'');}catch(e){return 'ERR '+e.message;}})()");
+                    Check(probe != null && probe.StartsWith("sheets|2|", StringComparison.Ordinal) && probe.IndexOf("128.4", StringComparison.Ordinal) >= 0,
+                        "Excel editor loads the real workbook, compact toolbar and Univer API", probe);
+                    Check((EvalString(excel, "(document.querySelector('#fp-office-bar')?.innerText||'')") ?? "").IndexOf("null", StringComparison.OrdinalIgnoreCase) < 0,
+                        "Excel editor toolbar has no literal null labels", "");
+                    Shot("01-excel-editor");
+
+                    long excelBefore = File.GetLastWriteTimeUtc(excelPath).Ticks;
+                    string editStart = EvalString(excel,
+                        "(function(){try{var api=window.__fpUniverApi();var wb=api.getActiveWorkbook();var ws=wb.getActiveSheet();"
+                        + "window.__smokeExcelEdit='pending';ws.getRange('B2').setValue('FileMeow Excel 编辑验证').then(function(){window.__smokeExcelEdit='done';},function(e){window.__smokeExcelEdit='ERR '+e.message;});"
+                        + "return 'started';}catch(e){return 'ERR '+e.message;}})()");
+                    bool excelDirty = WaitFor(delegate { excel.SyncDirtyFromPage(); return form.TestActiveDirty; }, 5000);
+                    WaitFor(delegate { return EvalString(excel, "String(window.__smokeExcelEdit||'')") == "done"; }, 5000);
+                    string editedValue = EvalString(excel, "String(window.__fpUniverApi().getActiveWorkbook().getActiveSheet().getRange('B2').getValue())");
+                    Check(editedValue == "FileMeow Excel 编辑验证" && excelDirty, "editing an Excel cell marks the native tab dirty", "start=" + editStart + "; value=" + editedValue + "; dirty=" + form.TestActiveDirty);
+                    Shot("02-excel-editor-dirty");
+                    bool excelSaved = form.TestSaveActive();
+                    Pump(600);
+                    Check(excelSaved && File.GetLastWriteTimeUtc(excelPath).Ticks > excelBefore && new FileInfo(excelPath).Length != new FileInfo(Path.Combine(samples, "经营报表.xlsx")).Length,
+                        "native Save writes the edited Excel workbook to disk", "saved=" + excelSaved + "; mtime=" + (File.GetLastWriteTimeUtc(excelPath).Ticks > excelBefore));
+                    Check(!form.TestActiveDirty && ZipContainsText(excelPath, "FileMeow Excel 编辑验证"),
+                        "saved XLSX is a valid archive containing the edited cell", "dirty=" + form.TestActiveDirty);
+                    Pump(1400);
+                    Check(ReferenceEquals(form.TestActiveOfficeWeb, excel) && excel.IsReady && !excel.HasFailed,
+                        "Excel save does not trigger a false external-change reload", form.TestActiveOfficeWeb == null ? "view replaced" : "same view");
+                    Shot("03-excel-editor-saved");
                 }
 
-                // ---- PowerPoint: rich slide-card preview ----
-                form.TestOpenFiles(new string[] { Path.Combine(samples, "产品演示.pptx") });
-                bool pptReady = WaitFor(delegate { OfficeWebDocumentView v = form.TestActiveOfficeWeb; return v != null && v.IsReady; }, 20000);
+                // ---- PowerPoint: full slides editor with canvas / media / save ----
+                string pptPath = Path.Combine(work, "edit-me.pptx");
+                File.Copy(Path.Combine(samples, "产品演示.pptx"), pptPath, true);
+                form.TestOpenFiles(new string[] { pptPath });
+                bool pptReady = WaitFor(delegate { OfficeWebDocumentView v = form.TestActiveOfficeWeb; return v != null && v.IsReady && v.IsEditableEngine; }, 30000);
                 OfficeWebDocumentView ppt = form.TestActiveOfficeWeb;
-                Check(pptReady && ppt != null && ppt.EngineKind == "slides", "PowerPoint opens in an in-tab WebView2 rich preview", ppt == null ? "no web view" : (ppt.IsReady ? "ready" : ppt.ErrorText));
+                Check(pptReady && ppt != null && ppt.EngineKind == "slides", "PowerPoint opens in the full in-tab WebView2 slides editor", ppt == null ? "no web view" : (ppt.IsReady ? "ready" : ppt.ErrorText));
                 if (pptReady && ppt != null)
                 {
-                    string slides = EvalString(ppt, "String(document.querySelectorAll('.slide-card').length)");
-                    string title = EvalString(ppt, "(document.querySelector('.slide-title')||{}).textContent||''");
-                    string text = EvalString(ppt, "(document.querySelector('.slides')||{}).innerText||''");
-                    Check(slides == "3", "PowerPoint preview renders every slide card", "slides=" + slides);
-                    Check(title.IndexOf("FileMeow", StringComparison.Ordinal) >= 0, "PowerPoint preview renders slide titles", "title=" + title);
-                    Check(text.IndexOf("覆盖的文件格式", StringComparison.Ordinal) >= 0, "PowerPoint preview renders slide body text", "");
-                    Shot("02-powerpoint-webview");
+                    string probe = EvalString(ppt,
+                        "(function(){return (window.__fpLite||'')+'|'+(typeof window.slidesApi)+'|'+(typeof (window.slidesApi&&window.slidesApi.addBlankSlide))+'|'+(typeof (window.slidesApi&&window.slidesApi.save));})()");
+                    Check(probe == "slides|object|function|function", "PowerPoint editor loads the compact toolbar and editing API", probe);
+                    EvalString(ppt, "(function(){window.__smokeSlides='pending';window.slidesApi.getRenderSlides().then(function(a){window.__smokeSlides=String(a?a.length:-1);},function(e){window.__smokeSlides='ERR '+e.message;});return 'started';})()");
+                    string slideCount = null;
+                    WaitFor(delegate { slideCount = EvalString(ppt, "String(window.__smokeSlides||'')"); return slideCount != "pending" && !string.IsNullOrEmpty(slideCount); }, 5000);
+                    Check(slideCount == "3", "PowerPoint editor loads all three slides", "slides=" + slideCount);
+                    string mediaLoaded = EvalString(ppt, "String(performance.getEntriesByType('resource').some(function(e){return e.name.indexOf('/api/office/media')>=0&&e.responseStatus===200;}))");
+                    Check(mediaLoaded == "true", "PowerPoint embedded picture media loads through the edit host", "media=" + mediaLoaded);
+                    Shot("04-powerpoint-editor");
+
+                    long pptBefore = File.GetLastWriteTimeUtc(pptPath).Ticks;
+                    EvalString(ppt,
+                        "(function(){try{window.__smokeEditText='pending';window.slidesApi.editText({slideIndex:0,sourceId:'sp_0',paragraphs:[{runs:[{text:'FileMeow 演示文稿示例（已编辑）',srcRun:0}],srcPara:0}]}).then(function(r){"
+                        + "var n=r&&r.nodes.filter(function(x){return x.type==='text'&&x.sourceId==='sp_0'})[0];window.__smokeEditText=n?n.text.lines.map(function(l){return l.runs.map(function(q){return q.text}).join('')}).join('|'):'null';},function(e){window.__smokeEditText='ERR '+e.message;});return 'started';}catch(e){window.__smokeEditText='ERR '+e.message;return 'ERR '+e.message;}})()");
+                    string newTitle = null;
+                    WaitFor(delegate { newTitle = EvalString(ppt, "String(window.__smokeEditText||'')"); return newTitle != "pending" && !string.IsNullOrEmpty(newTitle); }, 6000);
+                    Check(newTitle != null && newTitle.IndexOf("已编辑", StringComparison.Ordinal) >= 0, "editing PowerPoint text updates the live slide", "title=" + newTitle);
+                    EvalString(ppt,
+                        "(function(){try{window.__smokeAddSlide='pending';window.slidesApi.addBlankSlide({sourceIndex:0,fitWidthPx:1280,before:false}).then(function(r){window.__smokeAddSlide=r?('index:'+r.index):'null';},function(e){window.__smokeAddSlide='ERR '+e.message;});return 'started';}catch(e){window.__smokeAddSlide='ERR '+e.message;return 'ERR '+e.message;}})()");
+                    string added = null;
+                    WaitFor(delegate { added = EvalString(ppt, "String(window.__smokeAddSlide||'')"); return added != "pending" && !string.IsNullOrEmpty(added); }, 6000);
+                    bool pptDirty = WaitFor(delegate { ppt.SyncDirtyFromPage(); return form.TestActiveDirty; }, 5000);
+                    Check(added == "index:1" && pptDirty, "adding a PowerPoint slide marks the native tab dirty", "result=" + added + "; dirty=" + form.TestActiveDirty);
+                    Shot("05-powerpoint-editor-dirty");
+                    bool pptSaved = form.TestSaveActive();
+                    Pump(700);
+                    Check(pptSaved && File.GetLastWriteTimeUtc(pptPath).Ticks > pptBefore && CountZipEntries(pptPath, "^ppt/slides/slide[0-9]+\\.xml$") == 4,
+                        "native Save writes the new slide into the PPTX archive", "saved=" + pptSaved + "; slides=" + CountZipEntries(pptPath, "^ppt/slides/slide[0-9]+\\.xml$"));
+                    Check(ZipContainsText(pptPath, "已编辑"), "saved PPTX contains the edited slide title text", "");
+                    Check(!form.TestActiveDirty, "PowerPoint dirty indicator clears after save", "dirty=" + form.TestActiveDirty);
+                    Pump(1400);
+                    Check(ReferenceEquals(form.TestActiveOfficeWeb, ppt) && ppt.IsReady && !ppt.HasFailed,
+                        "PowerPoint save does not trigger a false external-change reload", form.TestActiveOfficeWeb == null ? "view replaced" : "same view");
+                    Shot("06-powerpoint-editor-saved");
                 }
 
                 // ---- Word: full GenOffice editor + bridge + save round-trip ----
-                string work = Path.Combine(outDir, "work");
-                Directory.CreateDirectory(work);
                 string wordPath = Path.Combine(work, "edit-me.docx");
                 File.Copy(Path.Combine(samples, "产品说明.docx"), wordPath, true);
                 long originalLength = new FileInfo(wordPath).Length;
@@ -188,7 +278,7 @@ namespace FileMeow.Native
                     Check(lite != null && lite.StartsWith("word|function|function", StringComparison.Ordinal), "Word bridge, compact toolbar and dirty signature are live", lite);
                     string editorProbe = EvalString(word, "(function(){try{var e=window.__aidocs&&window.__aidocs.editor;return e?('commands:'+(!!(e.commands&&e.commands.insertContent))+'|chain:'+(!!e.chain)):'no-editor';}catch(x){return 'err:'+x.message;}})()");
                     L("INFO editor probe: " + (editorProbe ?? "(null)"));
-                    Shot("03-word-webview");
+                    Shot("07-word-webview");
 
                     long beforeMtime = File.GetLastWriteTimeUtc(wordPath).Ticks;
                     // Insert real text through the editor's Tiptap command API (not by
@@ -203,7 +293,7 @@ namespace FileMeow.Native
                     word.SyncDirtyFromPage();
                     Pump(400);
                     Check(form.TestActiveDirty, "typing in the Word WebView marks the native tab dirty", "dirty=" + form.TestActiveDirty + "; result=" + editResult);
-                    Shot("04-word-webview-dirty");
+                    Shot("08-word-webview-dirty");
                     bool saved = form.TestSaveActive();
                     Pump(400);
                     bool diskChanged = File.GetLastWriteTimeUtc(wordPath).Ticks > beforeMtime && new FileInfo(wordPath).Length != originalLength;
@@ -218,7 +308,7 @@ namespace FileMeow.Native
                     );
                     Check(savedText.IndexOf("FileMeow WebView 编辑验证", StringComparison.Ordinal) >= 0, "saved DOCX is valid and contains the inserted text", savedText.Replace("\r", " ").Replace("\n", " ").Substring(0, Math.Min(300, savedText.Length)));
                     Check(!form.TestActiveDirty, "dirty indicator clears after successful save", "dirty=" + form.TestActiveDirty);
-                    Shot("05-word-webview-saved");
+                    Shot("09-word-webview-saved");
 
                     string hook = EvalString(word, "String(!!window.__filemeowNativeSaveHook)");
                     Check(hook == "true", "in-page Word save is hooked for native dirty tracking", "hook=" + hook);
@@ -248,20 +338,20 @@ namespace FileMeow.Native
                     // Native fallback choice and return to WebView.
                     form.TestSetMode("native"); Pump(500);
                     Check(form.TestActiveView is WordView, "native read-only Office view remains available as a fallback", form.TestActiveView == null ? "null" : form.TestActiveView.GetType().Name);
-                    Shot("06-word-native-fallback");
+                    Shot("10-word-native-fallback");
                     form.TestSetMode("webview");
                     bool backReady = WaitFor(delegate { OfficeWebDocumentView v = form.TestActiveOfficeWeb; return v != null && v != word && v.IsReady; }, 30000);
                     OfficeWebDocumentView wordAgain = form.TestActiveOfficeWeb;
                     Check(backReady && wordAgain != null && wordAgain.EngineKind == "word", "Word returns to the WebView2 editor from the native fallback", wordAgain == null ? "no web view" : (wordAgain.IsReady ? "ready" : wordAgain.ErrorText));
-                    if (backReady && wordAgain != null) Shot("07-word-webview-again");
+                    if (backReady && wordAgain != null) Shot("11-word-webview-again");
 
                     // Theme propagation to the rich preview page.
                     form.TestSelectTab(1); Pump(450);
                     OfficeWebDocumentView pptAgain = form.TestActiveOfficeWeb;
                     form.TestApplySetting("theme", "light"); Pump(650);
                     string light = pptAgain == null ? null : EvalString(pptAgain, "document.documentElement.dataset.theme||''");
-                    Check(light == "light", "native theme toggle drives the WebView Office page", "theme=" + light);
-                    Shot("08-powerpoint-light-theme");
+                    Check(light == "light", "native theme toggle drives the PowerPoint editor page", "theme=" + light);
+                    Shot("12-powerpoint-light-theme");
                     form.TestApplySetting("theme", "dark"); Pump(450);
                 }
 

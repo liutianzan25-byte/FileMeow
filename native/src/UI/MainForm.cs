@@ -240,6 +240,7 @@ namespace FileMeow.Native
             if (searchCts != null) { try { searchCts.Cancel(); } catch { } }
             foreach (FileSystemWatcher w in watchers.Values) { try { w.EnableRaisingEvents = false; w.Dispose(); } catch { } }
             watchers.Clear();
+            try { OfficeEditHost.Shutdown(); } catch { }
             try { OfficeWebHost.Shutdown(); } catch { }
         }
 
@@ -303,7 +304,7 @@ namespace FileMeow.Native
             Palette p = Palette.Current; string left; Color tone; string detail = ""; string cursor = "";
             if (active == null || active.View == null)
             {
-                left = "就绪"; tone = p.Green; detail = "原生内核  ·  单进程  ·  不再内置 Chromium / Electron / WebView";
+                left = "就绪"; tone = p.Green; detail = "原生内核  ·  不内置 Chromium / Electron  ·  Office 标签按需使用系统 WebView2";
             }
             else if (active.IsDirty) { left = "未保存"; tone = p.Amber; detail = active.View.StatusDetail; cursor = active.View.CursorDetail; }
             else if (!active.View.CanSave) { left = "只读"; tone = p.TextMuted; detail = active.View.StatusDetail; cursor = active.View.CursorDetail; }

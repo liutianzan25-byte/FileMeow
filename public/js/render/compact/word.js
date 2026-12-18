@@ -209,7 +209,7 @@
         background: var(--chrome-bg, var(--surface, #1e1e1e));
         color: var(--text, #e4e4e4);
         border-bottom: 1px solid var(--border, #3a3a3a);
-        font: 12.5px/1 "Segoe UI", "Microsoft YaHei", sans-serif; user-select: none;
+        font: 12.5px/1 "Segoe UI Variable Text", "Noto Sans SC", "Microsoft YaHei UI", sans-serif; user-select: none;
         white-space: nowrap;
       }
       #fp-office-bar .fp-ico {
@@ -249,7 +249,7 @@
         height: 28px; padding: 0 5px; border: 0; border-radius: 4px; background: transparent;
         color: var(--text, #242424); cursor: pointer; white-space: nowrap;
         display: inline-flex; align-items: center; gap: 2px;
-        font: 12px/1 "Segoe UI", "Microsoft YaHei", sans-serif;
+        font: 12px/1 "Segoe UI Variable Text", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
       }
       .fp-para-btn:hover { background: var(--bg-hover, #f0f0f0); }
       .fp-para-btn.is-open { background: var(--pressed, #e6e6e6); }
@@ -261,7 +261,7 @@
         background: var(--surface, #fff); color: var(--text, #242424);
         border: 1px solid var(--border-strong, #d9d9d9);
         box-shadow: var(--shadow-menu, 0 8px 24px rgba(0, 0, 0, .18));
-        font: 12px/1 "Segoe UI", "Microsoft YaHei", sans-serif; user-select: none;
+        font: 12px/1 "Segoe UI Variable Text", "Noto Sans SC", "Microsoft YaHei UI", sans-serif; user-select: none;
       }
       .fp-para-drop[hidden] { display: none !important; }
       .fp-para-item {
@@ -281,7 +281,7 @@
         background: var(--surface, #fff); color: var(--text, #242424);
         border: 1px solid var(--border-strong, #d9d9d9);
         box-shadow: var(--shadow-menu, 0 8px 24px rgba(0, 0, 0, .18));
-        font: 12px/1 "Segoe UI", "Microsoft YaHei", sans-serif; user-select: none;
+        font: 12px/1 "Segoe UI Variable Text", "Noto Sans SC", "Microsoft YaHei UI", sans-serif; user-select: none;
         display: flex; flex-direction: column; gap: 1px;
       }
       .fp-menu[hidden] { display: none !important; }
@@ -306,7 +306,7 @@
         background: var(--surface, #fff); color: var(--text, #242424);
         border: 1px solid var(--border-strong, #d9d9d9);
         box-shadow: var(--shadow-menu, 0 8px 24px rgba(0, 0, 0, .18));
-        font: 12px/1 "Segoe UI", "Microsoft YaHei", sans-serif; user-select: none;
+        font: 12px/1 "Segoe UI Variable Text", "Noto Sans SC", "Microsoft YaHei UI", sans-serif; user-select: none;
       }
       .fp-margin-dlg[hidden] { display: none !important; }
       .fp-margin-dlg h4 { margin: 0 0 9px; font-size: 12px; font-weight: 600; }
@@ -366,7 +366,7 @@
         width: 28px; height: 30px; padding: 0; border: 0; border-radius: 4px;
         background: transparent; color: inherit; cursor: pointer; flex: none;
         display: inline-flex; align-items: center; justify-content: center;
-        font: 700 15px/1 "Segoe UI", -apple-system, "Microsoft YaHei", sans-serif;
+        font: 700 15px/1 "Segoe UI Variable Text", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
       }
       .fp-fmt-ico:hover { background: var(--bg-hover, #f0f0f0); }
       .fp-fmt-ico.on { background: var(--pressed, #e6e6e6); color: var(--accent, #185abd); }
@@ -440,7 +440,7 @@
       .fp-para-text {
         height: 26px; min-width: 30px; padding: 0 7px; border: 0; border-radius: 4px; background: transparent;
         color: var(--text, #242424); cursor: pointer; flex: none;
-        font: 12px/1 "Segoe UI", "Microsoft YaHei", sans-serif;
+        font: 12px/1 "Segoe UI Variable Text", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
       }
       .fp-para-text:hover { background: var(--bg-hover, #f0f0f0); }
       .fp-para-text.on { background: var(--accent-soft, #e8f1fb); color: var(--accent, #185abd); }
@@ -1123,7 +1123,7 @@
     if (!hintEl) {
       hintEl = document.createElement('div');
       hintEl.className = 'fp-hint';
-      hintEl.style.cssText = 'position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:2147483003;padding:7px 14px;border-radius:999px;background:rgba(20,24,28,.92);color:#fff;font:12px/1 "Segoe UI","Microsoft YaHei",sans-serif;box-shadow:0 8px 22px rgba(0,0,0,.35);pointer-events:none;';
+      hintEl.style.cssText = 'position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:2147483003;padding:7px 14px;border-radius:999px;background:rgba(20,24,28,.92);color:#fff;font:12px/1 "Segoe UI Variable Text","Noto Sans SC","Microsoft YaHei UI",sans-serif;box-shadow:0 8px 22px rgba(0,0,0,.35);pointer-events:none;';
       document.body.appendChild(hintEl);
     }
     hintEl.textContent = text;

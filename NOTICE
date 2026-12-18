@@ -36,5 +36,11 @@ Additional native components bundled with the native distribution:
   PdfiumViewer             Apache-2.0
   PDFium                   BSD-3-Clause / Apache-2.0 (upstream)
 
+The Excel / PowerPoint editor sidecar bundles the Node.js runtime
+(https://nodejs.org, MIT-licensed with third-party components; see
+office-module/office-host/Node-LICENSE.txt in the distribution) together with
+the Apache-2.0 GenOffice / OpenDesk host bundles (licenses copied alongside as
+GenOffice-LICENSE, GenOffice-NOTICE and GenOffice-BRANDING.md).
+
 All third-party components remain under their respective licenses. See the
 LICENSE files shipped with each component for the full text.

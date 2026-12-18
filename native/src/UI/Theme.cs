@@ -113,18 +113,51 @@ namespace FileMeow.Native
 
     public static class UiFonts
     {
-        public static readonly Font Body = new Font("Microsoft YaHei UI", 9F);
-        public static readonly Font Small = new Font("Microsoft YaHei UI", 8F);
-        public static readonly Font Tiny = new Font("Microsoft YaHei UI", 7.5F);
-        public static readonly Font Bold = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
-        public static readonly Font Title = new Font("Microsoft YaHei UI", 10.5F, FontStyle.Bold);
-        public static readonly Font Hero = new Font("Microsoft YaHei UI", 25F, FontStyle.Bold);
-        public static readonly Font Section = new Font("Microsoft YaHei UI", 14F, FontStyle.Bold);
-        public static readonly Font Icon = new Font("Segoe MDL2 Assets", 11F);
-        public static readonly Font IconSmall = new Font("Segoe MDL2 Assets", 9F);
-        public static readonly Font IconLarge = new Font("Segoe MDL2 Assets", 16F);
-        public static readonly Font Mono = new Font("Consolas", 10F);
-        public static readonly Font MonoSmall = new Font("Consolas", 8.5F);
+        private static string PickFamily(string[] candidates)
+        {
+            try
+            {
+                using (InstalledFontCollection installed = new InstalledFontCollection())
+                {
+                    List<string> available = new List<string>();
+                    foreach (FontFamily family in installed.Families) available.Add(family.Name);
+                    foreach (string candidate in candidates)
+                        if (available.Exists(delegate(string n) { return string.Equals(n, candidate, StringComparison.OrdinalIgnoreCase); }))
+                            return candidate;
+                }
+            }
+            catch { }
+            return candidates[candidates.Length - 1];
+        }
+
+        // Prefer modern Windows 11 / Noto faces; fall back gracefully on
+        // systems that only ship the classic Microsoft YaHei UI.
+        public static readonly string Family = PickFamily(new string[] { "Noto Sans SC", "Segoe UI Variable Text", "Microsoft YaHei UI" });
+        public static readonly string MonoFamily = PickFamily(new string[] { "Cascadia Mono", "Cascadia Code", "Consolas" });
+        public static readonly string IconFamily = PickFamily(new string[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" });
+
+        public static Font Ui(float size, FontStyle style = FontStyle.Regular)
+        {
+            return new Font(Family, size, style);
+        }
+
+        public static Font MonoFont(float size, FontStyle style = FontStyle.Regular)
+        {
+            return new Font(MonoFamily, size, style);
+        }
+
+        public static readonly Font Body = new Font(Family, 9F);
+        public static readonly Font Small = new Font(Family, 8F);
+        public static readonly Font Tiny = new Font(Family, 7.5F);
+        public static readonly Font Bold = new Font(Family, 9F, FontStyle.Bold);
+        public static readonly Font Title = new Font(Family, 10.5F, FontStyle.Bold);
+        public static readonly Font Hero = new Font(Family, 25F, FontStyle.Bold);
+        public static readonly Font Section = new Font(Family, 14F, FontStyle.Bold);
+        public static readonly Font Icon = new Font(IconFamily, 11F);
+        public static readonly Font IconSmall = new Font(IconFamily, 9F);
+        public static readonly Font IconLarge = new Font(IconFamily, 16F);
+        public static readonly Font Mono = new Font(MonoFamily, 10F);
+        public static readonly Font MonoSmall = new Font(MonoFamily, 8.5F);
     }
 
     public static class UiDraw

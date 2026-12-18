@@ -93,6 +93,17 @@ if (-not $SkipOfficeModule) {
   Copy-Item -LiteralPath (Join-Path $root 'office') -Destination (Join-Path $moduleOut 'office') -Recurse -Force
   Copy-Item -LiteralPath (Join-Path $root 'webview2\bridge') -Destination (Join-Path $moduleOut 'bridge') -Recurse -Force
   Write-Host 'office-webview: in-tab WebView2 assets (system runtime, no bundled Chromium)'
+
+  # Full Excel / PowerPoint editing: GenOffice's original main-process hosts
+  # run under a private Node runtime in a loopback-only sidecar.  Node is only
+  # loaded when a spreadsheet or presentation editor tab is opened.
+  $hostCache = Join-Path $here 'office-host\cache'
+  $hostNode = Join-Path $hostCache 'node.exe'
+  $packageNode = (Get-Command node -ErrorAction SilentlyContinue | Select-Object -First 1)
+  if (-not $packageNode) { throw 'Node.js 26 is required to build the Office edit host (run npm install first)' }
+  if (-not (Test-Path -LiteralPath $hostNode)) { $hostNode = $packageNode.Source }
+  & $packageNode.Source (Join-Path $here 'office-host\package.mjs') --out (Join-Path $moduleOut 'office-host') --node-exe $hostNode --node-license (Join-Path $here 'office-host\Node-LICENSE.txt')
+  if ($LASTEXITCODE -ne 0) { throw "Office edit host packaging failed ($LASTEXITCODE)" }
 }
 
 $files = Get-ChildItem -LiteralPath $OutDir -Recurse -File
