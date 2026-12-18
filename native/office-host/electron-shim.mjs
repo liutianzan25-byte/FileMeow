@@ -167,7 +167,7 @@ export const app = Object.assign(appEmitter, {
   getPreferredSystemLanguages: () => ['zh-CN', 'en-US'],
   getLocaleCountryCode: () => 'CN',
   getName: () => 'FileMeow',
-  getVersion: () => '3.0.0',
+  getVersion: () => '2.0.1',
   getAppPath: () => process.cwd(),
   getPath(name) {
     const dir = path.join(stateRoot, String(name || 'data'));

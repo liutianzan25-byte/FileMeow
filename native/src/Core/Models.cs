@@ -26,7 +26,7 @@ namespace FileMeow.Core
     public static class AppInfo
     {
         public const string Name = "FileMeow";
-        public const string Version = "3.0.0";
+        public const string Version = "2.0.1";
         public const string Edition = "Native";
         public const string TagLine = "原生内核 · 更轻、更快、更省";
         public const int MaxTextBytes = 12 * 1024 * 1024;

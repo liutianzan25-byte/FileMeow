@@ -1,6 +1,6 @@
 #requires -Version 3
 <#
-  Builds the per-user installer (FileMeow-3.0.0.exe) and its compact Uninstall.exe.
+  Builds the per-user installer (FileMeow-2.0.1.exe) and its compact Uninstall.exe.
   The setup executable embeds a compressed copy of dist\FileMeow and needs only
   the .NET Framework 4.8 runtime that ships with Windows 10/11.
 #>
@@ -39,7 +39,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $outDir = Join-Path $root 'installer-out'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-$setupOut = Join-Path $outDir ('FileMeow-' + '3.0.0' + '.exe')
+$setupOut = Join-Path $outDir ('FileMeow-' + '2.0.1' + '.exe')
 Write-Host 'compiling embedded setup ...'
 $resourceArg = '/resource:' + $payload + ',FileMeow.Payload.zip'
 & $csc @common @refs $resourceArg ('/out:' + $setupOut) $setupSrc

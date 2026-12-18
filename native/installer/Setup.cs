@@ -15,7 +15,7 @@ namespace FileMeow.Installer
 {
     internal static class Program
     {
-        internal const string Version = "3.0.0";
+        internal const string Version = "2.0.1";
         internal const string PayloadResource = "FileMeow.Payload.zip";
         internal static string[] Args;
         internal static string LogPath = Path.Combine(Path.GetTempPath(), "FileMeow-setup.log");
@@ -474,7 +474,7 @@ namespace FileMeow.Installer
             heading.Text = "FileMeow " + Program.Version + "  ·  Native"; heading.Font = new Font("Microsoft YaHei UI", 19F, FontStyle.Bold); heading.ForeColor = Color.FromArgb(230, 236, 244);
             heading.Bounds = new Rectangle(30, 26, 500, 42); Controls.Add(heading);
             Label accent = new Label(); accent.Text = "原生文件工作台  ·  不再内置 Electron / Chromium"; accent.ForeColor = Color.FromArgb(42, 205, 180); accent.Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold); accent.Bounds = new Rectangle(32, 74, 500, 22); Controls.Add(accent);
-            body.Text = "安装到：\r\n" + Program.TargetDir + "\r\n\r\n主程序保持原生；另附按需加载的 WebView2 Office 资源（约 47 MB），仅在打开 Word / Excel / PowerPoint 标签时使用系统运行时，不捆绑 Chromium。\r\n安装会替换旧版 Electron 文件；你的设置、收藏与最近记录会保留。";
+            body.Text = "安装到：\r\n" + Program.TargetDir + "\r\n\r\n主程序保持原生；另附按需加载的 WebView2 Office 资源与编辑宿主，仅在打开 Word / Excel / PowerPoint 标签时使用系统运行时，不捆绑 Chromium。\r\n安装会替换旧版 Electron 文件；你的设置、收藏与最近记录会保留。";
             body.Bounds = new Rectangle(32, 108, 496, 106); body.ForeColor = Color.FromArgb(166, 180, 196); Controls.Add(body);
             progress.Bounds = new Rectangle(32, 222, 496, 8); progress.Style = ProgressBarStyle.Continuous; progress.Minimum = 0; progress.Maximum = 100; Controls.Add(progress);
             status.Text = "准备就绪 · 点击「安装」开始"; status.Bounds = new Rectangle(32, 236, 496, 20); status.ForeColor = Color.FromArgb(126, 144, 162); status.Font = new Font("Microsoft YaHei UI", 8F); Controls.Add(status);

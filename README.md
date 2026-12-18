@@ -16,7 +16,7 @@ Multi-format Preview · Recent Files · Favorites · Lightweight Editing
 
 ---
 
-> **当前主线：FileMeow 3.0 Native**。主窗口、编辑器、预览与文件工作台使用原生
+> **当前主线：FileMeow 2.0.1 Native**。主窗口、编辑器、预览与文件工作台使用原生
 > .NET WinForms；Word / Excel / PowerPoint 标签页按需在标签内加载系统 WebView2。
 > 不捆绑 Chromium，不启动第二个 FileMeow 窗口。
 >
@@ -54,7 +54,7 @@ FileMeow 是一个**轻量化文件工作台**（Lightweight File Workspace）�
 - 深色 / 浅色主题 `Ctrl+Shift+L`，主题会同步到 WebView Office 页面。
 - 设置与 1.x 的 `~/.qoder-file-meow/config.json` 兼容，保留收藏、最近和会话。
 
-## 3.0 Native 架构
+## 2.0.1 Native 架构
 
 ```text
 native/                 C# WinForms 主程序（不是 Electron）
@@ -113,7 +113,7 @@ samples/                各格式示例
 # 编译并组装 dist\FileMeow（原生 exe + Office WebView2 资源 + Node 编辑宿主）
 powershell -ExecutionPolicy Bypass -File native\build.ps1
 
-# 生成安装包 installer-out\FileMeow-3.0.0.exe（自带负载与卸载器）
+# 生成安装包 installer-out\FileMeow-2.0.1.exe（自带负载与卸载器）
 powershell -ExecutionPolicy Bypass -File native\build-installer.ps1
 
 # 运行

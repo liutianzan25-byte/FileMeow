@@ -1,4 +1,4 @@
-# FileMeow 3.0 Native
+# FileMeow 2.0.1 Native
 
 原生主程序位于此目录。主窗口与文件工作台是 C# WinForms，不需要 Electron 运行时；
 `csc.exe`（.NET Framework 4.8）直接编译所有 C# 源文件。Word / Excel / PowerPoint

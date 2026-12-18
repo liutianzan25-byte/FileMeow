@@ -494,7 +494,7 @@ via `scripts\run-tests.ps1`.
 
 ## Final native integration (in-tab WebView2)
 
-The production FileMeow 3.0 shell now lives in `native/` and embeds WebView2 per Office
+The production FileMeow 2.0.1 shell now lives in `native/` and embeds WebView2 per Office
 tab instead of launching this folder's standalone window. The same C# `HttpServer`
 from `src/Server.cs` runs in-process for its loopback endpoints and Word RPC bridge.
 

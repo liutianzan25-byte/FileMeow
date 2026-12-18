@@ -111,7 +111,7 @@ $bytes = ($files | Measure-Object -Property Length -Sum).Sum
 Write-Host ("built: {0} files, {1:N2} MB -> {2}" -f $files.Count, ($bytes / 1MB), (Join-Path $OutDir 'FileMeow.exe'))
 
 $report = [ordered]@{
-  version = '3.0.0'; edition = 'Native'; builtAt = (Get-Date).ToString('o')
+  version = '2.0.1'; edition = 'Native'; builtAt = (Get-Date).ToString('o')
   files = $files.Count; bytes = $bytes
   exeBytes = (Get-Item (Join-Path $OutDir 'FileMeow.exe')).Length
   compiler = (& $csc 2>&1 | Select-Object -First 1)
