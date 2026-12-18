@@ -86,7 +86,7 @@ const IGNORED_DIRS = new Set([
 const defaultConfig = {
   bookmarks: [],
   recent: [],
-  settings: { theme: 'dark', fontSize: 14, wordWrap: true, showHidden: false, tabSize: 2 },
+  settings: { theme: 'dark', fontSize: 14, wordWrap: true, showHidden: false, tabSize: 2, recentDays: 3, restoreDays: 30 },
 };
 
 async function readConfig() {

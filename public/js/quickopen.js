@@ -1,7 +1,7 @@
 import { el, esc, baseName, dirName, debounce, highlightMatch } from './util.js';
 import { icon, fileKind } from './icons.js';
 import { api } from './api.js';
-import { state } from './state.js';
+import { state, visibleRecents } from './state.js';
 import { openPath } from './ops.js';
 import { toast } from './ui.js';
 
@@ -177,7 +177,7 @@ const refresh = debounce(async () => {
     for (const t of state.tabs) {
       if (t.path && !seen.has(t.path)) { seen.add(t.path); out.push({ type: 'file', path: t.path, name: t.name, ext: t.ext, section: '已打开', badge: t.dirty ? '未保存' : '' }); }
     }
-    for (const r of state.recents) {
+    for (const r of visibleRecents(state.recents)) {
       if (!seen.has(r.path) && out.length < 24) { seen.add(r.path); out.push({ type: 'file', path: r.path, name: r.name, ext: r.ext, section: '最近打开' }); }
     }
     items = out;

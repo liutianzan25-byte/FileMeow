@@ -1,7 +1,10 @@
 import { el, baseName, dirName, fmtAgo, debounce, highlightMatch } from './util.js';
 import { icon, fileKind } from './icons.js';
 import { api } from './api.js';
-import { state, setSettings, activeTab, persistConfig, pruneRecents } from './state.js';
+import {
+  state, setSettings, activeTab, persistConfig, visibleRecents,
+  recentDays, restoreDays, rangeDaysLabel, RECENT_RANGE_CHOICES, RESTORE_RANGE_CHOICES,
+} from './state.js';
 import { ctxMenu, toast, emptyState, confirmDialog } from './ui.js';
 import { createTree } from './tree.js';
 import { openPath, bookmarkEntry, entryContextMenu, copyPath } from './ops.js';
@@ -31,11 +34,19 @@ export function currentTree() { return tree; }
 const VIEW_META = {
   explorer: { title: '资源管理器' },
   search: { title: '全文搜索' },
-  recent: { title: '最近打开（3 天内）' },
+  recent: { title: '最近打开' },
   bookmarks: { title: '收藏夹' },
   outline: { title: '大纲' },
   settings: { title: '设置' },
 };
+
+function viewTitle(view) {
+  if (view === 'recent') {
+    const days = recentDays();
+    return days > 0 ? `最近打开（${rangeDaysLabel(days)}内）` : '最近打开';
+  }
+  return VIEW_META[view]?.title || view;
+}
 
 export function renderView(view) {
   currentView = view;
@@ -43,7 +54,7 @@ export function renderView(view) {
   host.innerHTML = '';
   actions.innerHTML = '';
   foot.innerHTML = '';
-  head.textContent = VIEW_META[view]?.title || view;
+  head.textContent = viewTitle(view);
   if (tree && view !== 'explorer') { tree.destroy(); tree = null; }
 
   if (view === 'explorer') return renderExplorer();
@@ -149,23 +160,28 @@ function renderSearch() {
 
 /* ---------------------------------------------------------------- recent */
 function renderRecent() {
-  state.recents = pruneRecents(state.recents);
-  actions.append(el('button', {
-    class: 'icon-btn', title: '清空最近记录', html: icon('trash'),
-    onclick: async () => {
-      const ok = await confirmDialog('清空最近打开记录？', '不会影响磁盘上的任何文件。', { confirmLabel: '清空', danger: true });
-      if (!ok) return;
-      state.recents = [];
-      persistConfig();
-      renderView('recent');
-      toast('已清空最近记录', { kind: 'success' });
-    },
-  }));
-  if (!state.recents.length) {
-    host.append(emptyState('还没有打开过文件', '从资源管理器或 Ctrl+P 打开一个文件试试'));
+  const visible = visibleRecents(state.recents);
+  const days = recentDays();
+  if (days > 0) {
+    actions.append(el('button', {
+      class: 'icon-btn', title: '清空最近记录', html: icon('trash'),
+      onclick: async () => {
+        const ok = await confirmDialog('清空最近打开记录？', '不会影响磁盘上的任何文件。', { confirmLabel: '清空', danger: true });
+        if (!ok) return;
+        state.recents = [];
+        persistConfig();
+        renderView('recent');
+        toast('已清空最近记录', { kind: 'success' });
+      },
+    }));
+  }
+  if (!visible.length) {
+    host.append(days <= 0
+      ? emptyState('历史记录已关闭', '可在「设置 → 历史记录查看范围」中选择保留时长')
+      : emptyState('还没有打开过文件', '从资源管理器或 Ctrl+P 打开一个文件试试'));
     return;
   }
-  for (const r of state.recents) {
+  for (const r of visible) {
     const k = fileKind(r.name, r.ext);
     host.append(el('div', {
       class: 'row-item',
@@ -195,7 +211,7 @@ function renderRecent() {
       el('span', { class: 'node-meta', text: fmtAgo(r.at) }),
     ));
   }
-  foot.append(el('span', { text: `${state.recents.length} 条记录 · 最近 3 天` }));
+  foot.append(el('span', { text: `${visible.length} 条记录 · 最近 ${rangeDaysLabel(days)}` }));
 }
 
 /* ---------------------------------------------------------------- bookmarks */
@@ -325,6 +341,33 @@ function renderSettings() {
   tabSel.onchange = () => window.__peekSetSetting?.({ tabSize: Number(tabSel.value) });
   row(g2, '缩进宽度', 'Tab 键插入的空格数', tabSel);
   row(g2, '显示隐藏文件', '以 . 或 $ 开头的项目', toggle(state.settings.showHidden, (v) => { setSettings({ showHidden: v }); tree?.refresh(); }));
+
+  const g3 = group('历史记录与恢复');
+  const rangeSelect = (choices, current, labels, onChange) => {
+    // Keep a hand-edited value (e.g. 10 days) visible instead of blanking it.
+    const values = choices.includes(current) ? choices : [...choices, current].sort((a, b) => a - b);
+    const sel = el('select', { class: 'field' },
+      ...values.map((n) => el('option', { value: String(n), text: labels(n) })));
+    sel.value = String(current);
+    sel.onchange = () => onChange(Number(sel.value));
+    return sel;
+  };
+  const recentSel = rangeSelect(RECENT_RANGE_CHOICES, recentDays(), (n) => (
+    n === 0 ? '从不保留'
+      : n === 7 ? '一周'
+        : n === 14 ? '两周'
+          : n === 30 ? '一个月'
+            : `${n} 天`
+  ), (n) => window.__peekSetSetting?.({ recentDays: n }));
+  row(g3, '历史记录查看范围', '只显示这段时间内打开过的文件（记录最多保留 30 天）；选“从不保留”会立即清空并停止记录。', recentSel);
+
+  const restoreSel = rangeSelect(RESTORE_RANGE_CHOICES, restoreDays(), (n) => (
+    n === 0 ? '从不打开'
+      : n === 7 ? '一周内'
+        : n === 30 ? '一个月内'
+          : `${n} 天内`
+  ), (n) => window.__peekSetSetting?.({ restoreDays: n }));
+  row(g3, '打开新文件时恢复未关闭的文件', '启动时顺带打开上次退出前仍未关闭的标签页，只恢复所选范围内的文件；选“从不打开”则不再恢复。', restoreSel);
 
   renderMemorySection(group('内存'));
 

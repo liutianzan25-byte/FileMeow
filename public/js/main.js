@@ -1,9 +1,10 @@
 import { $, $$, el, esc, baseName, dirName, joinPath, pathParts, fmtBytes, fmtTime, clamp, debounce, samePath, countWords } from './util.js';
-import { icon, hydrateIcons, fileKind, isTextFile, isRunnableFile } from './icons.js';
+import { icon, hydrateIcons, fileKind, isTextFile } from './icons.js';
 import { api } from './api.js';
 import {
   state, on, activeTab, makeTab, addTab, setActive, closeTab, updateTab, touchTab,
-  pushRecent, pruneRecents, setSettings, setUI, persistConfig, persistSession, readSession,
+  pushRecent, trimRecentStore, visibleRecents, setSettings, setUI, persistConfig, persistSession, readSession,
+  recentDays, restoreDays, sessionRestorable, rangeDaysLabel,
 } from './state.js';
 import { toast, ctxMenu, modal, confirmDialog, emptyState } from './ui.js';
 import * as editor from './editor.js';
@@ -96,7 +97,10 @@ async function boot() {
 
   const cfg = bootData.config || {};
   if (cfg.settings) Object.assign(state.settings, cfg.settings);
-  state.recents = pruneRecents(cfg.recent);
+  state.settings.recentDays = recentDays();
+  state.settings.restoreDays = restoreDays();
+  state.recents = trimRecentStore(cfg.recent);
+  if (recentDays() <= 0) state.recents = [];
   state.bookmarks = Array.isArray(cfg.bookmarks) ? cfg.bookmarks : [];
 
   // A torn-off window owns exactly one file: it skips session restore and the
@@ -151,10 +155,15 @@ async function boot() {
 
   connectEvents();
 
-  const restore = (session?.tabs || []).filter((t) => t.path).slice(0, 12);
+  // "打开新文件时顺便打开以前未关闭的文件": only tabs from a session that was
+  // last saved within the configured restore range come back. Sessions written
+  // before savedAt existed are restored once and get a timestamp on next save.
+  const restore = sessionRestorable(session)
+    ? (session.tabs || []).filter((t) => t.path).slice(0, 12)
+    : [];
   if (DETACHED_FILE) {
-    // A torn-off window must restore its tab, never re-run a .bat/.cmd it was
-    // torn from, so pin the mode openFile would otherwise choose itself.
+    // A torn-off window restores exactly the tab it was torn from; pin its mode
+    // here instead of re-deriving it from the extension.
     const detName = baseName(DETACHED_FILE);
     const detExt = (detName.includes('.') ? detName.split('.').pop() : '').toLowerCase();
     await openFile(DETACHED_FILE, { quiet: true, mode: defaultModeFor(detExt, detName) }).catch(() => {});
@@ -243,6 +252,12 @@ function applySetting(patch) {
   const officeTab = tab && ['xlsx', 'xlsm', 'docx', 'pptx'].includes(String(tab.ext || '').toLowerCase());
   if (tab && !officeTab && tab.mode !== 'source' && (patch.fontSize || patch.mdWidth || patch.wordWrap || patch.theme)) {
     preview.renderActive(tab, { keepScroll: true });
+  }
+  if (patch && patch.recentDays !== undefined) {
+    // The welcome page mirrors the same history range; repaint it even while
+    // the settings view is covering the sidebar.
+    if (!state.tabs.length) renderWelcome();
+    if (state.ui.sidebarView === 'recent') sidebar.renderView('recent');
   }
   if (state.ui.sidebarView === 'settings') sidebar.renderView('settings');
 }
@@ -776,40 +791,15 @@ async function requestClose(id, { silent = false } = {}) {
 }
 
 /* ============================================================ open / load */
-// The explorer opens files on a single click, so a real double click produces
-// two clicks; fold the launches of one gesture into a single run.
-const RUN_REPEAT_MS = 900;
-let lastRunPath = '';
-let lastRunAt = 0;
-
-/** Run a .bat/.cmd through the OS shell instead of creating an editor tab. */
-async function runScript(abs, name) {
-  const now = Date.now();
-  if (lastRunPath && now - lastRunAt < RUN_REPEAT_MS && samePath(lastRunPath, abs)) return;
-  lastRunPath = abs;
-  lastRunAt = now;
-  try {
-    const res = await window.peekDesktop.runFile(abs);
-    if (res?.ok) toast(`正在运行 ${name}`, { kind: 'success', timeout: 2600 });
-    else toast('无法运行脚本', { msg: res?.error || '未知错误', kind: 'error' });
-  } catch (err) {
-    toast('无法运行脚本', { msg: err.message, kind: 'error' });
-  }
-}
-
 async function openFile(p, opts = {}) {
   if (!p) return null;
   const abs = String(p);
   const name = baseName(abs);
   const ext = (name.includes('.') ? name.split('.').pop() : '').toLowerCase();
-  // Windows scripts are programs, not documents: a plain open runs them through
-  // the OS shell exactly like Explorer. An explicit mode, or a line/find jump
-  // from search, is a request to view the text and keeps the editor behaviour.
-  const wantsText = !!(opts.mode || opts.line || opts.find || opts.hash);
-  if (!wantsText && isRunnableFile(name) && window.peekDesktop?.runFile) {
-    await runScript(abs, name);
-    return null;
-  }
+  // Scripts are ordinary text files inside FileMeow: Explorer runs .bat/.cmd
+  // with Windows' own handler (FileMeow is not their default app), while
+  // "Open with → FileMeow" or an explorer click shows the source here.
+  // defaultModeFor() puts .bat/.cmd/.ps1/.sh in the editor instead of preview.
   const existing = state.tabs.find((t) => samePath(t.path, abs) && t.origin === 'fs');
   if (existing) {
     if (opts.activate !== false) setActive(existing.id);
@@ -1153,7 +1143,8 @@ const FORMATS = [
 
 function renderWelcome() {
   const w = dom.welcome;
-  state.recents = pruneRecents(state.recents);
+  const visible = visibleRecents(state.recents);
+  const historyOff = recentDays() <= 0;
   w.innerHTML = '';
   const inner = el('div', { class: 'welcome-inner' });
   w.append(inner);
@@ -1179,12 +1170,14 @@ function renderWelcome() {
 
   const cols = el('div', { class: 'welcome-cols' });
   const left = el('div', {});
-  left.append(el('h2', { text: '最近打开（3 天内）' }));
+  left.append(el('h2', { text: historyOff ? '最近打开' : `最近打开（${rangeDaysLabel(recentDays())}内）` }));
   const recentList = el('div', { class: 'recent-list' });
-  if (!state.recents.length) {
-    recentList.append(emptyState('还没有最近记录', '打开任意文件后会出现在这里'));
+  if (!visible.length) {
+    recentList.append(historyOff
+      ? emptyState('历史记录已关闭', '可在「设置 → 历史记录查看范围」中开启')
+      : emptyState('还没有最近记录', '打开任意文件后会出现在这里'));
   } else {
-    for (const r of state.recents.slice(0, 8)) {
+    for (const r of visible.slice(0, 8)) {
       const k = fileKind(r.name, r.ext);
       recentList.append(el('div', { class: 'row-item', onclick: () => openFile(r.path) },
         el('span', { class: 'node-ico', style: { color: k.color }, html: icon(k.icon) }),
@@ -1627,6 +1620,10 @@ function wireCloseHandshake() {
   desk.onCloseRequest(async () => {
     let ok = true;
     try {
+      // Stamp the session at the moment the window actually closes, so the
+      // restore range is measured from the last exit even if the app sat open
+      // for days without any tab activity.
+      persistSession();
       for (const tab of [...state.tabs]) {
         if (!tab.dirty || isOfficeTab(tab)) continue;
         const choice = await modal({

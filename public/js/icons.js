@@ -209,18 +209,6 @@ export function isTextFile(name, ext) {
   return isTextKind(fileKind(name, ext).kind);
 }
 
-// Windows scripts that FileMeow hands to the OS shell instead of opening as
-// text: a plain open (explorer click, recents, quick open, drop, "open with")
-// must behave like an Explorer double click. Keep in sync with RUN_FILE_EXTS in
-// electron/main.cjs — the main process re-validates every run request.
-const RUNNABLE_EXTS = new Set(['bat', 'cmd']);
-
-export function isRunnableFile(name) {
-  const lower = String(name || '').toLowerCase();
-  const dot = lower.lastIndexOf('.');
-  return dot > -1 && RUNNABLE_EXTS.has(lower.slice(dot + 1));
-}
-
 export function fileKind(name, ext, isDir = false) {
   if (isDir) return { kind: 'dir', icon: 'folder', color: 'var(--amber)', label: '文件夹' };
   const lower = String(name || '').toLowerCase();

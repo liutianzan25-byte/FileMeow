@@ -990,11 +990,6 @@ function applyOfficeTheme(theme) {
 globalThis.__peekOfficeTheme = officeTheme;
 globalThis.__peekOfficeDocTheme = officeDocTheme;
 
-// Windows scripts that are executed through the OS shell instead of being
-// opened as text. Keep in sync with isRunnableFile() in public/js/icons.js; this
-// list is authoritative because the main process validates every request.
-const RUN_FILE_EXTS = new Set(['.bat', '.cmd']);
-
 // ---------------------------------------------------------------- IPC
 ipcMain.handle('peek:win', (event, action) => {
   const win = windowForEvent(event);
@@ -1038,39 +1033,9 @@ ipcMain.handle('peek:take-open-file', (event) => {
   return file;
 });
 
-// Run a .bat/.cmd the way Explorer does on double click. The renderer decides
-// when a plain open means "run", but the path and extension are re-validated
-// here so this bridge can never execute an arbitrary file.
-ipcMain.handle('peek:run-file', async (_event, filePath) => {
-  try {
-    const requested = String(filePath || '').trim();
-    if (!requested || !path.isAbsolute(requested)) return { ok: false, error: 'invalid-path' };
-    const fullPath = path.resolve(requested);
-    if (!RUN_FILE_EXTS.has(path.extname(fullPath).toLowerCase())) return { ok: false, error: 'unsupported-type' };
-    const stat = await fs.promises.stat(fullPath);
-    if (!stat.isFile()) return { ok: false, error: 'not-a-file' };
-    // `shell.openPath` (ShellExecute) is not usable for .bat/.cmd in this
-    // Electron build: its promise never settles and the script never starts.
-    // Running the script through cmd.exe is what the batfile association does
-    // on a double click. `shell: true` makes Node build the properly quoted
-    // `cmd /d /s /c ""<path>""` command line, so paths with spaces or `&` work;
-    // detached gives the script its own console and keeps it running if
-    // FileMeow is closed.
-    return await new Promise((resolve) => {
-      const child = spawn(`"${fullPath}"`, {
-        shell: true,
-        cwd: path.dirname(fullPath),
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: false,
-      });
-      child.once('error', (err) => resolve({ ok: false, error: String((err && err.message) || err) }));
-      child.once('spawn', () => { child.unref(); resolve({ ok: true }); });
-    });
-  } catch (err) {
-    return { ok: false, error: String((err && err.message) || err) };
-  }
-});
+// Scripts (.bat/.cmd/.ps1/...) are opened as text like any other source file.
+// Windows keeps owning their default handler (see scripts/installer/Setup.cs):
+// choosing FileMeow from "Open with" must show the script, never execute it.
 
 // ---------------------------------------------------------------- new file
 function uniquePath(dir, fileName) {

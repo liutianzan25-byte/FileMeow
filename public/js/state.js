@@ -32,6 +32,10 @@ export const state = {
     tabSize: 2,
     mdWidth: 1020,
     autoSave: false,
+    // How long "最近打开" keeps entries, and how old a saved tab session may be
+    // to be restored on launch. 0 disables the feature; both cap at one month.
+    recentDays: 3,
+    restoreDays: 30,
   },
   ui: {
     sidebarView: 'explorer',
@@ -44,6 +48,34 @@ export const state = {
 };
 
 export const activeTab = () => state.tabs.find((t) => t.id === state.activeId) || null;
+
+export const DAY_MS = 24 * 60 * 60 * 1000;
+export const MAX_RANGE_DAYS = 30;
+export const DEFAULT_RECENT_DAYS = 3;
+export const DEFAULT_RESTORE_DAYS = 30;
+// Presets offered by Settings → 历史记录与恢复. 0 means "off".
+export const RECENT_RANGE_CHOICES = [0, 1, 3, 7, 14, 30];
+export const RESTORE_RANGE_CHOICES = [0, 1, 3, 7, 30];
+
+/** Clamp a stored day count into 0…30; invalid/missing values use the default. */
+export function normalizeRangeDays(value, fallback) {
+  if (value === null || value === undefined || value === '') return fallback;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(MAX_RANGE_DAYS, Math.max(0, Math.round(n)));
+}
+
+export const recentDays = () => normalizeRangeDays(state.settings.recentDays, DEFAULT_RECENT_DAYS);
+export const restoreDays = () => normalizeRangeDays(state.settings.restoreDays, DEFAULT_RESTORE_DAYS);
+
+/** Human label for a day count: 3 → "3 天", 7 → "一周", 30 → "一个月". */
+export function rangeDaysLabel(days) {
+  const n = normalizeRangeDays(days, 0);
+  if (n === 7) return '一周';
+  if (n === 14) return '两周';
+  if (n === 30) return '一个月';
+  return `${n} 天`;
+}
 
 export function makeTab(props) {
   return {
@@ -126,22 +158,44 @@ export function touchTab(id) {
   return tab;
 }
 
-export const RECENT_TTL_MS = 3 * 24 * 60 * 60 * 1000;
-
-export function pruneRecents(list, now = Date.now()) {
+/** Stored history: valid entries no older than one month (the maximum range). */
+export function trimRecentStore(list, now = Date.now()) {
   if (!Array.isArray(list)) return [];
-  return list.filter((entry) => entry && typeof entry.at === 'number' && now - entry.at <= RECENT_TTL_MS);
+  const horizon = MAX_RANGE_DAYS * DAY_MS;
+  return list.filter((entry) => entry && typeof entry.at === 'number' && now - entry.at <= horizon);
+}
+
+/** What "最近打开"/quick open show: only within the chosen viewing range. */
+export function visibleRecents(list = state.recents, now = Date.now()) {
+  if (!Array.isArray(list)) return [];
+  const days = recentDays();
+  if (days <= 0) return [];
+  const ttl = days * DAY_MS;
+  return list.filter((entry) => entry && typeof entry.at === 'number' && now - entry.at <= ttl);
 }
 
 export function pushRecent(entry) {
   if (!entry || !entry.path) return;
-  state.recents = [entry, ...pruneRecents(state.recents).filter((r) => r.path !== entry.path)].slice(0, 60);
+  if (recentDays() <= 0) {
+    // History is switched off: keep nothing, including entries recorded before
+    // the setting changed.
+    if (state.recents.length) { state.recents = []; emit('recents'); persistConfig(); }
+    return;
+  }
+  state.recents = [entry, ...trimRecentStore(state.recents).filter((r) => r.path !== entry.path)].slice(0, 60);
   emit('recents');
   persistConfig();
 }
 
 export function setSettings(patch) {
   Object.assign(state.settings, patch);
+  if (patch && 'recentDays' in patch) {
+    // "从不保留" drops stored history for good. A finite range only changes
+    // what is shown: entries stay stored for up to a month, so widening the
+    // viewing range later brings back older items that are still within it.
+    if (recentDays() <= 0) state.recents = [];
+    emit('recents');
+  }
   emit('settings', state.settings);
   persistConfig();
 }
@@ -178,6 +232,9 @@ export function persistSession() {
       splitRatio: state.ui.splitRatio,
       tabs: state.tabs.filter((t) => t.origin === 'fs' && t.path).map((t) => ({ path: t.path, mode: t.mode })),
       activePath: activeTab()?.path || null,
+      // When this session was last alive. Boot uses it to honour the
+      // "打开新文件时恢复未关闭的文件" range instead of restoring forever.
+      savedAt: Date.now(),
     };
     localStorage.setItem(SESSION_KEY, JSON.stringify(data));
   } catch { /* storage full / disabled */ }
@@ -189,4 +246,17 @@ export function readSession() {
   } catch {
     return null;
   }
+}
+
+/** Whether a saved tab session is recent enough to be restored on launch. */
+export function sessionRestorable(session, now = Date.now()) {
+  if (!session || typeof session !== 'object') return false;
+  const days = restoreDays();
+  if (days <= 0) return false;
+  // Sessions written before savedAt existed get one chance to restore; the
+  // next persistSession() stamps them with the current time.
+  if (session.savedAt === undefined || session.savedAt === null) return true;
+  const savedAt = Number(session.savedAt);
+  if (!Number.isFinite(savedAt) || savedAt <= 0) return false;
+  return now - savedAt <= days * DAY_MS;
 }

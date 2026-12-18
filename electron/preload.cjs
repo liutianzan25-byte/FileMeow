@@ -42,8 +42,6 @@ contextBridge.exposeInMainWorld('peekDesktop', {
   pickFolder: () => ipcRenderer.invoke('peek:pick-folder'),
   pickFile: () => ipcRenderer.invoke('peek:pick-file'),
   takeOpenFile: () => ipcRenderer.invoke('peek:take-open-file'),
-  // Run a .bat/.cmd with the OS shell (Explorer double-click semantics).
-  runFile: (p) => ipcRenderer.invoke('peek:run-file', p),
   // Tear a tab out into its own window; `point` is the screen position the tab
   // was dropped at (used to grow the new window out of the dragged tab).
   detachTab: (payload) => ipcRenderer.invoke('peek:detach-tab', payload),

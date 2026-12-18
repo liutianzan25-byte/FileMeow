@@ -2,7 +2,7 @@ import { api } from './api.js';
 import { state } from './state.js';
 import { toast, confirmDialog, modal, promptDialog } from './ui.js';
 import { el, baseName, dirName, joinPath, fmtBytes } from './util.js';
-import { icon, isTextFile, isRunnableFile } from './icons.js';
+import { icon, isTextFile } from './icons.js';
 
 const sep = () => state.boot?.sep || '\\';
 
@@ -152,9 +152,7 @@ export function entryContextMenu(e, entry, { isDir }) {
   const text = !isDir && isTextFile(name, ext);
   const items = [];
   if (!isDir) {
-    // .bat/.cmd default-open runs the script; this explicit entry must still
-    // show the file instead.
-    items.push({ icon: 'eye', text: '打开预览', hint: 'Enter', run: () => openPath(p, isRunnableFile(name) ? { mode: 'preview' } : {}) });
+    items.push({ icon: 'eye', text: '打开预览', hint: 'Enter', run: () => openPath(p, {}) });
     // Source/split only exist for files that really have a text buffer.
     if (text) {
       items.push({ icon: 'code', text: '以源码方式打开', run: () => openPath(p, { mode: 'source' }) });
