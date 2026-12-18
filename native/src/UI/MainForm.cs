@@ -67,7 +67,15 @@ namespace FileMeow.Native
             FormClosed += OnMainFormClosed;
             Shown += OnMainFormShown;
             clock.Interval = 700;
-            clock.Tick += delegate { UpdateMemory(); UpdateStatus(); };
+            clock.Tick += delegate
+            {
+                // Defensive fallback for the overlay: if a click on a WebView2 /
+                // another native HWND moved focus outside the palette without
+                // our message filter seeing it, close the palette instead of
+                // leaving it stuck with no keyboard focus.
+                if (paletteOpen && palette != null && !palette.ContainsFocus) HidePalette();
+                UpdateMemory(); UpdateStatus();
+            };
             watchTimer.Interval = 450;
             watchTimer.Tick += WatchTimerTick;
         }
@@ -206,6 +214,16 @@ namespace FileMeow.Native
                 }
             }
             base.WndProc(ref m);
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (paletteOpen && keyData == Keys.Escape)
+            {
+                HidePalette();
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -360,6 +378,22 @@ namespace FileMeow.Native
         public bool PreFilterMessage(ref Message m)
         {
             if (!initialized || IsDisposed) return false;
+            // A palette is a modal-feeling overlay. Esc must close it no matter
+            // which child currently owns focus, and a click on the underlying
+            // native UI should dismiss it instead of leaving it stuck on screen.
+            if (paletteOpen && (m.Msg == 0x0100 || m.Msg == 0x0104))
+            {
+                Keys paletteKey = (Keys)((int)m.WParam & (int)Keys.KeyCode);
+                if (paletteKey == Keys.Escape) { HidePalette(); return true; }
+            }
+            if (paletteOpen && (m.Msg == 0x0201 || m.Msg == 0x0204 || m.Msg == 0x0207))
+            {
+                Control target = Control.FromHandle(m.HWnd);
+                Control p = target;
+                while (p != null && p != palette) p = p.Parent;
+                if (p == null) HidePalette();
+                return false;
+            }
             if (m.Msg != 0x100 && m.Msg != 0x104) return false;
             if (Form.ActiveForm != this) return false;
             Keys key = (Keys)((int)m.WParam & (int)Keys.KeyCode);

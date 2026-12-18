@@ -118,6 +118,12 @@ Markdown 预览、原生 Office 回退视图、PalettePanel、编辑器标题栏
 `UiDpi.Px` 缩放。`OfficeWebDocumentView` 把 `CoreWebView2Controller.RasterizationScale`
 设为该缩放因子，因此 Word / Excel / PowerPoint 编辑器在 200% 屏上按原生 2× 像素栅格化。
 
+Markdown 预览使用 `MarkdownPreview.Render` 的 `WM_SETREDRAW` 包裹：整篇富文本构建
+期间不重绘，结束后统一恢复，并在新打开的预览上显式滚回首行。切换标签时只有预览宽度
+变化才会重渲染，否则仅 `Invalidate()`，不再每次重复构建整篇 RichEdit 文档。快速打开
+面板的 `Esc` 同时由 `MainForm.ProcessCmdKey` / `PreFilterMessage` 在全局拦截，点击
+面板之外的区域也会关闭它。
+
 ### 回退与当前边界
 
 - 若 `office-module/office-host` 不可用（例如开发者只构建了部分资源），Excel/PPT

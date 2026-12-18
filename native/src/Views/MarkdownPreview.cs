@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using FileMeow.Core;
 
@@ -9,6 +10,9 @@ namespace FileMeow.Native
     /// <summary>Native GDI+ Markdown reader built on RichTextBox. No HTML, no WebView, no browser process.</summary>
     public sealed class MarkdownPreview : DpiUserControl
     {
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+        private const int WM_SETREDRAW = 0x000B;
         private sealed class LinkRange
         {
             public int Start, Length; public string Url;
@@ -24,6 +28,7 @@ namespace FileMeow.Native
         private int topCharBeforeRender;
         private bool hasTopChar;
         private bool rendering;
+        private int lastRenderedWidth = -1;
 
         public MarkdownPreview()
         {
@@ -48,7 +53,18 @@ namespace FileMeow.Native
             box.HandleCreated += delegate { if (!rendering && markdown.Length > 0 && settings != null) Render(markdown, settings, false); };
             Controls.Add(box);
             Padding = new Padding(34, 24, 26, 26);
-            VisibleChanged += delegate { if (Visible && markdown.Length > 0) Render(markdown, settings, false); };
+            VisibleChanged += delegate
+            {
+                if (!Visible || markdown.Length == 0) return;
+                // Do not rebuild the RichEdit document merely because its tab became
+                // visible again. The old implementation re-rendered the entire file
+                // on every tab switch (~800 ms on a 13 KB Markdown at 200% DPI) and
+                // the append-caret could move the reading position. Only rebuild
+                // when the available width actually changed; otherwise keep the
+                // user's current scroll position.
+                if (box.ClientSize.Width != lastRenderedWidth) Render(markdown, settings, false);
+                else box.Invalidate();
+            };
             Palette.Changed += PaletteChanged;
         }
 
@@ -92,8 +108,34 @@ namespace FileMeow.Native
         {
             if (rendering) return;
             rendering = true;
+            // RichEdit invalidates/re-lays out on every Style selection change. With
+            // a 200% DPI font a whole document can issue thousands of native edits,
+            // which made opening or switching to a Markdown tab visibly stall (and
+            // let the interim append caret scroll the view toward the end). Keep the
+            // control redraw-suppressed for the whole rebuild; rendering resumes once
+            // at the final scroll position.
+            IntPtr hwnd = box.Handle;
+            SendMessage(hwnd, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
             try { RenderCore(md, s, keepScroll); }
-            finally { rendering = false; }
+            finally
+            {
+                rendering = false;
+                SendMessage(hwnd, WM_SETREDRAW, new IntPtr(1), IntPtr.Zero);
+                if (!keepScroll)
+                {
+                    // Force the opening position to the first line after redraw is
+                    // enabled as well; ScrollToCaret alone can leave the interim
+                    // append position if the control was still being laid out.
+                    try
+                    {
+                        box.Select(0, 0);
+                        box.ScrollToCaret();
+                        SendMessage(hwnd, 0x0115, new IntPtr(6), IntPtr.Zero); // WM_VSCROLL / SB_TOP
+                    }
+                    catch { }
+                }
+                box.Invalidate();
+            }
         }
 
         private void RenderCore(string md, AppSettings s, bool keepScroll)
@@ -129,6 +171,7 @@ namespace FileMeow.Native
                 box.ReadOnly = true;
                 box.ResumeLayout();
                 hasTopChar = false;
+                lastRenderedWidth = box.ClientSize.Width;
                 return;
             }
             for (int bi = 0; bi < blocks.Count; bi++)
@@ -235,6 +278,7 @@ namespace FileMeow.Native
             else { box.Select(0, 0); try { box.ScrollToCaret(); } catch { } }
             box.ResumeLayout();
             box.Invalidate();
+            lastRenderedWidth = box.ClientSize.Width;
         }
 
         private static string PreprocessHeadingText(string text) { return text ?? ""; }

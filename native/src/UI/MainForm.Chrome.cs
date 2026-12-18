@@ -403,6 +403,11 @@ namespace FileMeow.Native
             List<PaletteItem> items = mode == "open" ? BuildQuickOpenItems() : BuildCommandItems();
             string placeholder = mode == "open" ? "搜索文件、路径或最近打开…" : "输入命令，例如：主题、保存、设置…";
             LayoutChildren(); palette.Visible = true; palette.BringToFront(); palette.Open(mode, items, placeholder);
+            // The previously focused WebView2/editor can claim focus back while
+            // this same message is still being dispatched. Re-assert focus once
+            // the overlay is actually visible so Esc/typing never go to the page
+            // behind it.
+            BeginInvoke((Action)delegate { if (paletteOpen && palette != null) palette.FocusInput(); });
         }
 
         private void HidePalette()

@@ -159,6 +159,7 @@ namespace FileMeow.Native
         {
             base.OnMouseDown(e); if (e.Button != MouseButtons.Left) return;
             int idx = RowAt(e.Location); if (idx >= 0) { selected = idx; Invalidate(); if (Chosen != null) Chosen(filtered[idx]); }
+            else FocusInput();
         }
         protected override void Dispose(bool disposing) { if (disposing) Palette.Changed -= PaletteChanged; base.Dispose(disposing); }
     }
