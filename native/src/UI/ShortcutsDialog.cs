@@ -44,8 +44,8 @@ namespace FileMeow.Native
                 "全文搜索", "Ctrl Shift F",
                 "大纲", "Ctrl Shift O"));
             groups.Add(new ShortcutGroup("编辑",
-                "在源码中查找", "Ctrl F",
-                "查找并替换", "Ctrl H",
+                "查找（文本 / PDF）", "Ctrl F",
+                "查找并替换（PDF 仅查找）", "Ctrl H",
                 "撤销 / 重做", "Ctrl Z / Y",
                 "缩进 / 反缩进", "Tab / Shift Tab",
                 "下一个标签", "Ctrl Tab",

@@ -22,8 +22,6 @@ namespace FileMeow.Native
 
         private sealed class SearchHit { public string Path; public int Line; }
 
-        [DllImport("psapi.dll")] private static extern bool EmptyWorkingSet(IntPtr hProcess);
-
         private void OnTopBarCommand(string cmd)
         {
             if (cmd == "search") OpenPalette("open");
@@ -59,7 +57,6 @@ namespace FileMeow.Native
         {
             if (sidebarVisible && sidebarMode == mode) sidebarVisible = false;
             else { sidebarVisible = true; sidebarMode = mode; }
-            UpdateMemory();
             if (sidebarVisible) RefreshSidebar();
             rail.ActiveMode = sidebarMode; rail.SidebarVisible = sidebarVisible; rail.Invalidate();
             LayoutChildren();
@@ -68,7 +65,7 @@ namespace FileMeow.Native
 
         private void ShowSidebar(SidebarMode mode)
         {
-            sidebarVisible = true; sidebarMode = mode; UpdateMemory();
+            sidebarVisible = true; sidebarMode = mode;
             RefreshSidebar();
             rail.ActiveMode = sidebarMode; rail.SidebarVisible = true; rail.Invalidate();
             LayoutChildren();
@@ -123,9 +120,8 @@ namespace FileMeow.Native
                 case SidebarMode.Settings:
                 default:
                 {
-                    sidebar.HostingSettings = Store.Settings.Clone();
                     sidebar.SetMode(SidebarMode.Settings, "设置", "更改即时生效并自动保存", null);
-                    sidebar.SetSettings(Store.Settings, memoryText);
+                    sidebar.SetSettings(Store.Settings);
                     break;
                 }
             }
@@ -401,7 +397,6 @@ namespace FileMeow.Native
                 case "outline": return "outline";
                 case "close-tab": return "close";
                 case "refresh": return "refresh";
-                case "release-memory": return "sparkle";
                 case "settings": return "settings";
                 case "update": return "download";
                 case "github": return "link";
@@ -421,15 +416,14 @@ namespace FileMeow.Native
             AddCommandItem(list, "save", "保存当前文件", "使用原子写入并保留原编码", "Ctrl+S", "存");
             AddCommandItem(list, "print", "打印当前文件…", "打开原版打印预览并选择打印机", "Ctrl+Alt+P", "印");
             AddCommandItem(list, "save-as", "另存为…", "保存到新的位置", "", "存");
-            AddCommandItem(list, "find", "查找…", "在当前文本中查找", "Ctrl+F", "找");
-            AddCommandItem(list, "replace", "查找和替换…", "替换全部匹配项", "Ctrl+H", "换");
+            AddCommandItem(list, "find", "查找…", "在当前文本或 PDF 中查找", "Ctrl+F", "找");
+            AddCommandItem(list, "replace", "查找和替换…", "替换文本匹配项；PDF 中 Ctrl+H 仅查找", "Ctrl+H", "换");
             AddCommandItem(list, "toggle-theme", "切换深色 / 浅色主题", "即时切换整个界面与编辑器配色", "Ctrl+Shift+L", "色");
             AddCommandItem(list, "toggle-sidebar", "显示 / 隐藏侧边栏", "切换资源管理器侧栏", "Ctrl+B", "栏");
             AddCommandItem(list, "search-text", "全文搜索…", "在当前工作区中搜索文本内容", "Ctrl+Shift+F", "搜");
             AddCommandItem(list, "outline", "显示大纲", "显示 Markdown 标题大纲", "Ctrl+Shift+O", "纲");
             AddCommandItem(list, "close-tab", "关闭当前标签页", "有未保存修改时会先询问", "Ctrl+W", "关");
             AddCommandItem(list, "refresh", "重新载入当前文件", "从磁盘刷新预览内容", "", "刷");
-            AddCommandItem(list, "release-memory", "释放内存", "回收非活动预览缓存并整理工作集", "", "省");
             if (active != null && active.View is ImageView)
             {
                 AddCommandItem(list, "image-fit", "图片：适应窗口", "将当前图片缩放至适合窗口", "", "图");
@@ -493,7 +487,6 @@ namespace FileMeow.Native
                 case "outline": ShowSidebar(SidebarMode.Outline); break;
                 case "close-tab": CloseActiveTab(); break;
                 case "refresh": RefreshActive(); break;
-                case "release-memory": ReleaseMemory(); break;
                 case "image-fit": { ImageView iv = active == null ? null : active.View as ImageView; if (iv != null) { iv.ZoomToFit(); UpdateStatus(); } break; }
                 case "image-actual": { ImageView iv = active == null ? null : active.View as ImageView; if (iv != null) { iv.ZoomActual(); UpdateStatus(); } break; }
                 case "settings": ShowSidebar(SidebarMode.Settings); break;
@@ -548,7 +541,7 @@ namespace FileMeow.Native
             if (old.Theme != s.Theme) Palette.SetTheme(s.Theme);
             foreach (TabItem t in tabs) if (t.View != null) { try { t.View.ApplySettings(); } catch { } }
             if (old.ShowHidden != s.ShowHidden && sidebarMode == SidebarMode.Search) searchRows.Clear();
-            RefreshChrome(); if (sidebarVisible) RefreshSidebar(); UpdateMemory();
+            RefreshChrome(); if (sidebarVisible) RefreshSidebar();
             if (old.RecentDays != s.RecentDays) ShowStatusNote(s.RecentDays <= 0 ? "历史记录已关闭并清空" : "历史记录查看范围：" + RangeSpec.RecentLabel(s.RecentDays));
         }
 
@@ -556,24 +549,8 @@ namespace FileMeow.Native
 
         private void OnSettingsAction(string key)
         {
-            if (key == "release") ReleaseMemory();
-            else if (key == "update") { NativeMethods.OpenUrl(AppInfo.ReleasesUrl); ShowStatusNote("已在浏览器打开 GitHub Releases"); }
+            if (key == "update") { NativeMethods.OpenUrl(AppInfo.ReleasesUrl); ShowStatusNote("已在浏览器打开 GitHub Releases"); }
             else if (key == "github") NativeMethods.OpenUrl(AppInfo.RepoUrl);
-        }
-
-        private void ReleaseMemory()
-        {
-            int disposed = 0;
-            foreach (TabItem t in tabs)
-            {
-                if (t == active) continue;
-                if (t.View != null && IsEvictable(t) && !t.IsDirty) { DisposeView(t); disposed++; }
-            }
-            GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
-            try { EmptyWorkingSet(Process.GetCurrentProcess().Handle); } catch { }
-            UpdateMemory(); UpdateStatus();
-            ShowStatusNote("已释放 " + disposed + " 个非活动预览缓存，并整理工作集");
-            if (sidebarVisible && sidebarMode == SidebarMode.Settings) RefreshSidebar();
         }
 
         private void CycleTab(int delta)

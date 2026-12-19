@@ -1,4 +1,4 @@
-# FileMeow 2.1.0 Native
+# FileMeow 2.1.1 Native
 
 原生主程序位于此目录。主窗口、编辑器与文件工作台是 C# WinForms，不需要 Electron
 运行时；`csc.exe`（.NET Framework 4.8）直接编译所有 C# 源文件。Markdown 预览在标签内
@@ -24,17 +24,16 @@ powershell -ExecutionPolicy Bypass -File native\build-installer.ps1
 
 `build.ps1` 的输入/输出：
 
-- `native/src/**/*.cs` + `webview2/src/Server.cs` → `dist/FileMeow/FileMeow.exe`
+- `native/src/**/*.cs` → `dist/FileMeow/FileMeow.exe`
 - `native/assets/icons/*.png` → `dist/FileMeow/icons/`（原版 SVG 文件类型图标掩码）
 - `native/lib/{ScintillaNET,PdfiumViewer,pdfium}.dll` → 输出目录
 - `native/lib/webview2/{Microsoft.Web.WebView2.Core,Microsoft.Web.WebView2.WinForms,WebView2Loader}.dll` → 输出目录
-- `public/`（含新增的 `markdown.html`、`js/markdown-embed.js` 与原版 1.1.2 渲染资源）、`office/`、`webview2/bridge/` → 输出目录的 `office-module/`
+- `public/`（含 `markdown.html`、`js/markdown-embed.js` 与原版 1.1.2 渲染资源）、`office/`、`native/assets/bridge/` → 输出目录的 `office-module/`
 - `native/office-host/` + `node_modules/@bitclub.ai/opendesk-office/dist/{main,sheets-main}.js` → `office-module/office-host/`（由 `package.mjs` 打包，并附带 `node.exe`、acorn、许可证）
 - `samples/`、`templates/`、README、LICENSE、NOTICE → 输出目录
 
 WebView2 SDK 的 3 个最小运行 DLL 已随 `native/lib/webview2` 保存（许可文件同目录），
-所以构建不再需要 `webview2/sdk`（那是 `webview2/` 独立实验目录使用、被 `.gitignore`
-忽略的 NuGet 解包）。如果该目录不在，构建脚本会回退到旧 SDK 位置以兼容旧工作区。
+构建只依赖这里，不再回退到旧的独立 WebView2 实验目录。
 
 构建 `office-host` 的 Node 运行时来自 `native/office-host/cache/node.exe`（本地缓存，
 不入 Git）；没有缓存时使用执行 `package.mjs` 的 Node 26。需要从源码重新准备缓存时，
@@ -55,11 +54,11 @@ WebView2 SDK 的 3 个最小运行 DLL 已随 `native/lib/webview2` 保存（许
   `.md-table-wrap` 都与原版一致，因此表格、行内代码和主题色不会再次出现原生富文本近似
   导致的遮挡。预览 `keepScroll` 在重渲染时保留当前阅读位置，新打开则从首行开始。
 - `src/UI/FileIcons.cs` 与 `native/assets/icons/`：按原版 `public/js/icons.js` 的扩展名 /
-  文件名映射渲染同一套 SVG 图标（启动时由 `scripts/make-native-icons.cjs` 与
-  `scripts/split-native-icons.py` 从原版图标生成掩码，运行时按主题着色）。标签、侧栏、
+  文件名映射渲染同一套 SVG 图标掩码，运行时按主题着色。标签、侧栏、
   快速打开、归档条目、欢迎页最近记录和命令面板统一使用文件类型图标。
 - `src/Views/TextDocumentView.cs` 与 `src/UI/FindWidget.cs`：保留原生 Scintilla 源码编辑；
-  分屏为左预览 54%、右源码 46%（原版 `--split-w: 46%` 的源码宽度）。`Ctrl+F` / `Ctrl+H`
+  分屏默认左预览 54%、右源码 46%（原版 `--split-w: 46%` 的源码宽度），分隔线可拖动、
+  双击复位，比例随会话保存。`Ctrl+F` / `Ctrl+H`
   在预览时先切到源码，再在源码区右上角 18px 内边距处打开 402px 宽浮窗：查找、替换两行，
   匹配计数、Aa / ab / .* 开关、上下个、Esc/Enter/Tab 键位、匹配高亮、单次替换、全部替换
   与正则替换（`$1`、`$&`、`$$`）都在原生浮窗中实现；编辑后按 140 ms 防抖重算匹配。
@@ -107,7 +106,7 @@ WebView2 SDK 的 3 个最小运行 DLL 已随 `native/lib/webview2` 保存（许
 核心文件：
 
 - `src/Views/OfficeWebDocumentView.cs`
-  - `OfficeWebHost`：进程内启动 `webview2/src/Server.cs` 的 `HttpServer`，随机可用
+  - `OfficeWebHost`：进程内启动 `native/src/Hosting/Server.cs` 的 `HttpServer`，随机可用
     localhost 端口，提供 Word 的 `/office/...` 静态资源、`/api/office/*` RPC 与 SSE。
   - `OfficeWebDocumentView`：原生 `DocumentView` 子类，内含一个
     `Microsoft.Web.WebView2.WinForms.WebView2` 控件；按需初始化系统 WebView2 环境。
@@ -204,8 +203,8 @@ Markdown 的预览 DOM 由原版 renderer 在 WebView2 内部布局，栅格化�
   编辑器内单元格/文本/形状/图片/幻灯片编辑、撤销重做均可使用。Excel / PowerPoint 原版
   页内打印对话框中的“打印为 PDF”按钮仍按取消处理；在后续 WebView2 打印预览里选择
   “另存为 PDF / Microsoft Print to PDF”即可导出同一份分页文档。
-- 当前版本仍保留 `webview2/` 目录作为旧独立 WebView2 实验和桥接源码；正式入口是
-  `native/` 和 `dist/FileMeow/FileMeow.exe`。
+- 旧的 Electron 壳、Node 独立服务与 WebView2 独立实验代码已从工作区移除；当前只需维护
+  `native/`，正式入口是 `dist/FileMeow/FileMeow.exe`。
 
 ## 测试
 
@@ -213,8 +212,8 @@ Markdown 的预览 DOM 由原版 renderer 在 WebView2 内部布局，栅格化�
 
 | 命令 | 检查数 | 内容 |
 | --- | --- | --- |
-| `FileMeow.exe --self-test <report> <repoRoot>` | 50 | 配置、历史/会话、编码、JSON、分类、Markdown、CSV、Office 提取器 |
-| `FileMeow.exe --ui-test <outDir> <repoRoot>` | 31 | 原生 UI 回归；现代字体、设置、搜索、保存、会话恢复、Markdown 与 PDF 打印输出、隐藏预览挂起/恢复（Office 三件套由 `--office-test` 全程验证） |
+| `FileMeow.exe --self-test <report> <repoRoot>` | 52 | 配置、历史/会话与分栏宽度、编码、JSON、分类、Markdown、CSV、Office 提取器 |
+| `FileMeow.exe --ui-test <outDir> <repoRoot>` | 51 | 原生 UI 回归；现代字体、设置、搜索、保存、会话恢复、PDF 顶栏缩放/翻页/Ctrl+H 查找、状态栏文件大小、侧栏与 Markdown 分栏拖动、打印输出、隐藏预览挂起/恢复（Office 三件套由 `--office-test` 全程验证） |
 | `FileMeow.exe --align-test <outDir> <repoRoot>` | 19 | 自建 Markdown 对齐文档的截图、DOM 尺寸、表格无裁切、预览中 Ctrl+H 转发、浮窗、行号栏与原版分屏比例校验 |
 | `FileMeow.exe --office-test <outDir> <repoRoot>` | 33 | 标签内 WebView2 完整编辑：Excel 改单元格并保存、PowerPoint 改标题/加页/媒体/保存成 4 页 PPTX、Word 改字并保存、页内保存、主题、无原生渲染切换、Office 打印输出 |
 

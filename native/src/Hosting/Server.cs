@@ -1,9 +1,10 @@
 // FileMeow WebView2 host — the local HTTP service the UI talks to.
 //
-// Direct port of server/index.js: same routes, same JSON shapes, same file
-// semantics (encoding sniffing, 12 MB text cap, atomic save, range requests,
-// SSE change feed). Implemented on TcpListener rather than HttpListener because
-// HttpListener needs an admin URL reservation on Windows.
+// Native in-process local service for Markdown/Office WebView2 hosts: routes,
+// JSON shapes and file semantics (encoding sniffing, 12 MB text cap, atomic
+// save, range requests, SSE change feed) are shared with the native views.
+// Implemented on TcpListener rather than HttpListener because HttpListener
+// needs an admin URL reservation on Windows.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;

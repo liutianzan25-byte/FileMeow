@@ -67,6 +67,7 @@ namespace FileMeow.Native
         public virtual void ApplySettings() { }
         public virtual void ApplyTheme() { Invalidate(true); }
         public virtual void FocusContent() { }
+        public virtual void ShowFind(bool replace) { }
         public virtual string GetOutlineText() { return ""; }
         public virtual List<OutlineItem> GetOutline() { return new List<OutlineItem>(); }
         public virtual void GoToLine(int line) { }

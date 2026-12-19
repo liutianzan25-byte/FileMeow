@@ -26,7 +26,7 @@ namespace FileMeow.Core
     public static class AppInfo
     {
         public const string Name = "FileMeow";
-        public const string Version = "2.1.0";
+        public const string Version = "2.1.1";
         public const string Edition = "Native";
         public const string TagLine = "原生内核 · 更轻、更快、更省";
         public const int MaxTextBytes = 12 * 1024 * 1024;
@@ -81,11 +81,9 @@ namespace FileMeow.Core
         {
             int n = Normalize(days, 0);
             if (n == 0) return "从不打开";
-            if (n == 1) return "1 天内";
-            if (n == 3) return "3 天内";
-            if (n == 7) return "一周内";
-            if (n == 30) return "一个月内";
-            return n + " 天内";
+            if (n == 7) return "一周";
+            if (n == 30) return "一个月";
+            return n + " 天";
         }
     }
 

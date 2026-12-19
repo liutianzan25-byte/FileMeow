@@ -36,7 +36,8 @@ namespace FileMeow.Native
         private List<KeyValuePair<string, Rectangle>> Buttons()
         {
             List<KeyValuePair<string, Rectangle>> list = new List<KeyValuePair<string, Rectangle>>();
-            int x = Width - 4;
+            // Leave the outer 5 logical pixels free for the borderless resize rim.
+            int x = Width - 6;
             Rectangle close = new Rectangle(x - 40, 7, 40, 30); x -= 40;
             Rectangle max = new Rectangle(x - 40, 7, 40, 30); x -= 40;
             Rectangle min = new Rectangle(x - 40, 7, 40, 30); x -= 40;
@@ -233,6 +234,9 @@ namespace FileMeow.Native
         public bool FavoriteEnabled;
         public bool PrintEnabled;
         public event Action PrintClicked;
+        public PdfDocumentView PdfView;
+        private readonly TextBox pdfPageEditor = new TextBox();
+        private bool pdfEditingPage;
         private string hoverPart = "";
         private int scrollX = 0;
 
@@ -240,25 +244,57 @@ namespace FileMeow.Native
         private List<TabRect> layout = new List<TabRect>();
         private List<KeyValuePair<BarButton, Rectangle>> modeHits = new List<KeyValuePair<BarButton, Rectangle>>();
         private Rectangle modeSegRect;
+        private Rectangle pdfMinusRect;
+        private Rectangle pdfPlusRect;
+        private Rectangle pdfPageRect;
         private Rectangle favoriteRect;
         private Rectangle printRect;
         private const int ModeSegW = 104;
-        private const int RightSectionW = 8 + ModeSegW + 6 + 27 + 2 + 27 + 8;
+        private const int PdfSegW = 132;
+        private int RightSectionW { get { return 8 + (PdfView != null ? PdfSegW : ModeSegW) + 6 + 27 + 2 + 27 + 8; } }
 
         public TabStrip()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             Height = 33; BackColor = Palette.Current.BgTop;
+            pdfPageEditor.Visible = false;
+            pdfPageEditor.BorderStyle = BorderStyle.None;
+            pdfPageEditor.AutoSize = false;
+            pdfPageEditor.Font = UiFonts.Small;
+            pdfPageEditor.TextAlign = HorizontalAlignment.Center;
+            pdfPageEditor.Margin = new Padding(0);
+            pdfPageEditor.BackColor = Palette.Current.BgInput;
+            pdfPageEditor.ForeColor = Palette.Current.Text;
+            pdfPageEditor.KeyDown += PdfPageEditorKeyDown;
+            pdfPageEditor.LostFocus += delegate { if (pdfEditingPage) CommitPdfPageEdit(false); };
+            Controls.Add(pdfPageEditor);
             Palette.Changed += PaletteChanged;
         }
-        private void PaletteChanged(object sender, EventArgs e) { BackColor = Palette.Current.BgTop; Rebuild(); Invalidate(); }
+        private void PaletteChanged(object sender, EventArgs e)
+        {
+            BackColor = Palette.Current.BgTop;
+            pdfPageEditor.BackColor = Palette.Current.BgInput;
+            pdfPageEditor.ForeColor = Palette.Current.Text;
+            Rebuild(); Invalidate();
+        }
 
         public void Rebuild()
         {
             modeHits.Clear();
             printRect = new Rectangle(Width - 8 - 27, (Height - 27) / 2, 27, 27);
             favoriteRect = new Rectangle(printRect.X - 2 - 27, (Height - 27) / 2, 27, 27);
-            modeSegRect = new Rectangle(favoriteRect.X - 6 - ModeSegW, (Height - 28) / 2, ModeSegW, 28);
+            int segW = PdfView != null ? PdfSegW : ModeSegW;
+            modeSegRect = new Rectangle(favoriteRect.X - 6 - segW, (Height - 28) / 2, segW, 28);
+            if (PdfView != null)
+            {
+                int by = modeSegRect.Y + 3, bh = modeSegRect.Height - 6;
+                pdfMinusRect = new Rectangle(modeSegRect.X + 3, by, 27, bh);
+                pdfPlusRect = new Rectangle(pdfMinusRect.Right + 1, by, 27, bh);
+                int px = pdfPlusRect.Right + 3;
+                pdfPageRect = new Rectangle(px, by, Math.Max(1, modeSegRect.Right - 3 - px), bh);
+                if (pdfEditingPage) pdfPageEditor.Bounds = UiDpi.P(pdfPageRect);
+            }
+            else { pdfMinusRect = pdfPlusRect = pdfPageRect = Rectangle.Empty; }
             Rectangle inner = new Rectangle(modeSegRect.X + 3, modeSegRect.Y + 3, modeSegRect.Width - 6, modeSegRect.Height - 6);
             List<BarButton> modes = ModeButtons ?? new List<BarButton>();
             if (modes.Count == 0)
@@ -373,7 +409,11 @@ namespace FileMeow.Native
                 UiDraw.FillRound(g, modeSegRect, 7, p.IsLight ? p.BgElev : p.BgInput);
                 UiDraw.StrokeRound(g, modeSegRect, 7, p.Border);
                 List<BarButton> modes = ModeButtons ?? new List<BarButton>();
-                if (modes.Count == 0)
+                if (PdfView != null)
+                {
+                    DrawPdfControls(g, p);
+                }
+                else if (modes.Count == 0)
                 {
                     // Preview-only formats show the eye + "Preview" label in the fixed segment.
                     FileIcons.Draw(g, "eye", ActiveTab == null ? p.TextDim : p.Accent, new Rectangle(modeSegRect.X + 10, modeSegRect.Y + 7, 14, 14));
@@ -419,6 +459,37 @@ namespace FileMeow.Native
         {
             return Math.Max(0, modeSegRect.X > 0 ? modeSegRect.X - 8 : Width);
         }
+        private void DrawPdfControls(Graphics g, Palette p)
+        {
+            PdfDocumentView pdf = PdfView;
+            bool minusHover = hoverPart == "pdf-minus" && pdf.CanZoomOut;
+            bool plusHover = hoverPart == "pdf-plus" && pdf.CanZoomIn;
+            bool pageHover = hoverPart == "pdf-page";
+            if (minusHover) UiDraw.FillRound(g, pdfMinusRect, 5, p.BgHover);
+            if (plusHover) UiDraw.FillRound(g, pdfPlusRect, 5, p.BgHover);
+            if (pageHover) UiDraw.FillRound(g, pdfPageRect, 5, p.BgHover);
+            DrawPdfSign(g, pdfMinusRect, false, !pdf.CanZoomOut ? p.TextFaint : (minusHover ? p.Text : p.TextMuted));
+            DrawPdfSign(g, pdfPlusRect, true, !pdf.CanZoomIn ? p.TextFaint : (plusHover ? p.Text : p.TextMuted));
+            using (Pen sep = new Pen(p.Border))
+                g.DrawLine(sep, pdfPageRect.X - 1.5f, modeSegRect.Y + 8, pdfPageRect.X - 1.5f, modeSegRect.Bottom - 8);
+            if (!pdfEditingPage)
+            {
+                string label = pdf.CurrentPage + "/" + pdf.PageCount;
+                UiDraw.Text(g, label, UiFonts.Small, pageHover ? p.Accent : p.Text, pdfPageRect,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            }
+        }
+        private static void DrawPdfSign(Graphics g, Rectangle r, bool plus, Color color)
+        {
+            float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
+            using (Pen pen = new Pen(color, 1.5f))
+            {
+                pen.StartCap = System.Drawing.Drawing2D.LineCap.Round;
+                pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                g.DrawLine(pen, cx - 4.5f, cy, cx + 4.5f, cy);
+                if (plus) g.DrawLine(pen, cx, cy - 4.5f, cx, cy + 4.5f);
+            }
+        }
         private string Hit(Point pt, out TabItem closeTab)
         {
             closeTab = null;
@@ -427,7 +498,13 @@ namespace FileMeow.Native
                 if (r.Close.Contains(pt) && r.Bounds.Contains(pt)) { closeTab = r.Tab; return "close:" + r.Tab.Key; }
                 if (r.Hit.Contains(pt)) return "tab:" + r.Tab.Key;
             }
-            foreach (KeyValuePair<BarButton, Rectangle> h in modeHits) if (h.Value.Contains(pt)) return "mode:" + h.Key.Key;
+            if (PdfView != null)
+            {
+                if (pdfMinusRect.Contains(pt)) return PdfView.CanZoomOut ? "pdf-minus" : "";
+                if (pdfPlusRect.Contains(pt)) return PdfView.CanZoomIn ? "pdf-plus" : "";
+                if (pdfPageRect.Contains(pt)) return "pdf-page";
+            }
+            else foreach (KeyValuePair<BarButton, Rectangle> h in modeHits) if (h.Value.Contains(pt)) return "mode:" + h.Key.Key;
             if (favoriteRect.Contains(pt)) return "favorite";
             if (printRect.Contains(pt)) return "print";
             return "";
@@ -453,6 +530,9 @@ namespace FileMeow.Native
                 return;
             }
             if (e.Button != MouseButtons.Left) return;
+            if (h == "pdf-minus") { if (PdfView != null) PdfView.ZoomOut(); return; }
+            if (h == "pdf-plus") { if (PdfView != null) PdfView.ZoomIn(); return; }
+            if (h == "pdf-page") { if (PdfView != null && !pdfEditingPage) BeginPdfPageEdit(); return; }
             if (h == "favorite") { if (FavoriteEnabled && FavoriteClicked != null) FavoriteClicked(); return; }
             if (h == "print") { if (PrintEnabled && PrintClicked != null) PrintClicked(); return; }
             if (h.StartsWith("mode:")) { foreach (KeyValuePair<BarButton, Rectangle> m in modeHits) if ("mode:" + m.Key.Key == h) { if (m.Key.Enabled && ModeClicked != null) ModeClicked(m.Key.Key); return; } return; }
@@ -466,6 +546,69 @@ namespace FileMeow.Native
             int max = Math.Max(0, TabContentWidth() - Math.Max(0, Width - RightSectionW));
             scrollX = Math.Max(0, Math.Min(max, scrollX - e.Delta / 2));
             Rebuild(); Invalidate();
+        }
+        public bool HasPdfControls { get { return PdfView != null; } }
+        public string PdfPageLabel { get { return PdfView == null ? "" : PdfView.CurrentPage + "/" + PdfView.PageCount; } }
+        internal bool PdfPageEditorVisible { get { return pdfEditingPage; } }
+        internal void TestBeginPdfPageEdit() { if (PdfView != null && !pdfEditingPage) BeginPdfPageEdit(); }
+        internal void TestSetPdfPageText(string text) { if (pdfEditingPage) pdfPageEditor.Text = text ?? ""; }
+        internal void TestCommitPdfPage() { CommitPdfPageEdit(true); }
+        public void SetPdfView(PdfDocumentView view)
+        {
+            if (ReferenceEquals(PdfView, view)) return;
+            if (pdfEditingPage) EndPdfPageEdit(false);
+            PdfView = view;
+            Rebuild(); Invalidate();
+        }
+        private void BeginPdfPageEdit()
+        {
+            if (PdfView == null) return;
+            pdfEditingPage = true;
+            pdfPageEditor.ForeColor = Palette.Current.Text;
+            pdfPageEditor.BackColor = Palette.Current.BgInput;
+            pdfPageEditor.Text = PdfView.CurrentPage.ToString();
+            pdfPageEditor.Bounds = UiDpi.P(pdfPageRect);
+            pdfPageEditor.Visible = true;
+            pdfPageEditor.BringToFront();
+            pdfPageEditor.Focus();
+            pdfPageEditor.SelectAll();
+            Invalidate();
+        }
+        private void PdfPageEditorKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape)
+            {
+                EndPdfPageEdit(false); e.Handled = true; e.SuppressKeyPress = true;
+                if (PdfView != null) PdfView.FocusContent();
+            }
+            else if (e.KeyCode == Keys.Enter)
+            {
+                e.Handled = true; e.SuppressKeyPress = true;
+                CommitPdfPageEdit(true);
+            }
+        }
+        private void CommitPdfPageEdit(bool fromEnter)
+        {
+            if (!pdfEditingPage) return;
+            PdfDocumentView pdf = PdfView;
+            int requested = 0;
+            bool valid = pdf != null && int.TryParse((pdfPageEditor.Text ?? "").Trim(), out requested) && requested >= 1 && requested <= pdf.PageCount;
+            if (fromEnter && !valid)
+            {
+                pdfPageEditor.ForeColor = Palette.Current.Danger;
+                pdfPageEditor.SelectAll();
+                return;
+            }
+            EndPdfPageEdit(false);
+            if (valid && pdf != null) { pdf.GoToPage(requested); pdf.FocusContent(); }
+        }
+        private void EndPdfPageEdit(bool unused)
+        {
+            if (!pdfEditingPage) return;
+            pdfEditingPage = false;
+            pdfPageEditor.Visible = false;
+            pdfPageEditor.ForeColor = Palette.Current.Text;
+            Invalidate();
         }
         protected override void Dispose(bool disposing) { if (disposing) Palette.Changed -= PaletteChanged; base.Dispose(disposing); }
     }
@@ -490,6 +633,8 @@ namespace FileMeow.Native
             left = leftText ?? ""; tone = toneColor; detail = detailText ?? ""; cursor = cursorText ?? ""; right = rightText ?? "";
             if (changed) Invalidate();
         }
+        internal string DetailText { get { return detail; } }
+        internal string RightText { get { return right; } }
         protected override void OnPaint(PaintEventArgs e)
         {
             Palette p = Palette.Current; Graphics g = UiDpi.BeginPaint(e.Graphics); g.Clear(p.BgTop);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -219,6 +220,11 @@ namespace FileMeow.Core
 
         public void SaveSession(IEnumerable<string> paths, string activePath, long savedAt)
         {
+            SaveSession(paths, activePath, savedAt, 0, double.NaN);
+        }
+
+        public void SaveSession(IEnumerable<string> paths, string activePath, long savedAt, int sidebarWidth, double splitRatio)
+        {
             try
             {
                 Directory.CreateDirectory(HomeDir);
@@ -228,7 +234,31 @@ namespace FileMeow.Core
                 List<object> files = new List<object>();
                 if (paths != null) foreach (string p in paths.Take(MaxSessionFiles)) if (!string.IsNullOrEmpty(p)) files.Add(p);
                 d["files"] = files;
+                if (sidebarWidth > 0) d["sidebarWidth"] = sidebarWidth;
+                if (!double.IsNaN(splitRatio)) d["splitRatio"] = Math.Round(splitRatio, 4);
                 WriteAtomic(SessionPath, new UTF8Encoding(false).GetBytes(JsonUtil.Stringify(d, true) + "\n"));
+            }
+            catch { }
+        }
+
+        /// <summary>A broken/missing layout falls back to the original 280px / 46% defaults.</summary>
+        public void LoadLayoutState(out int sidebarWidth, out double splitRatio)
+        {
+            sidebarWidth = 280;
+            splitRatio = 0.46;
+            try
+            {
+                if (!File.Exists(SessionPath)) return;
+                Dictionary<string, object> d = JsonUtil.ParseObject(File.ReadAllText(SessionPath, Encoding.UTF8));
+                if (d == null) return;
+                int w = JsonUtil.Int(d, "sidebarWidth", 280);
+                sidebarWidth = Math.Max(190, Math.Min(560, w));
+                object rawRatio;
+                if (d.TryGetValue("splitRatio", out rawRatio) && rawRatio != null)
+                {
+                    double r = Convert.ToDouble(rawRatio, CultureInfo.InvariantCulture);
+                    if (!double.IsNaN(r) && !double.IsInfinity(r)) splitRatio = Math.Max(0.2, Math.Min(0.8, r));
+                }
             }
             catch { }
         }

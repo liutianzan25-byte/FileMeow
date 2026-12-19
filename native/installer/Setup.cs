@@ -16,7 +16,7 @@ namespace FileMeow.Installer
 {
     internal static class Program
     {
-        internal const string Version = "2.1.0";
+        internal const string Version = "2.1.1";
         internal const string PayloadResource = "FileMeow.Payload.zip";
         internal static string[] Args;
         internal static string LogPath = Path.Combine(Path.GetTempPath(), "FileMeow-setup.log");

@@ -4,8 +4,7 @@
 // canvas (device-pixel sized) plus a text layer per visible page, and every open
 // Office tab owns a whole embedded editor in its own renderer process.  Neither
 // can simply be thrown away while it is on screen or holds unsaved work, so the
-// release decision lives here as pure functions: no DOM, no Electron, easy to
-// unit-test (scripts/test-memory-budget.mjs).
+// release decision lives here as pure functions: no DOM and no host APIs.
 
 /**
  * Which PDF pages may be dropped to stay inside `budget` live pages.

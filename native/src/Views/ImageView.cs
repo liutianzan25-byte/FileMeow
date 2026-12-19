@@ -19,13 +19,12 @@ namespace FileMeow.Native
         private bool dragging;
         private Point dragStart;
         private PointF panStart;
-        private long byteLength;
 
         public override string StatusDetail
         {
             get
             {
-                string s = image == null ? "无法读取图片" : image.Width + " × " + image.Height + " px  ·  缩放 " + (int)Math.Round(zoom * 100) + "%  ·  " + UiDraw.FormatBytes(byteLength) + "  ·  " + (fit ? "适应窗口" : "自由缩放");
+                string s = image == null ? "无法读取图片" : image.Width + " × " + image.Height + " px  ·  缩放 " + (int)Math.Round(zoom * 100) + "%  ·  " + (fit ? "适应窗口" : "自由缩放");
                 return s;
             }
         }
@@ -36,7 +35,6 @@ namespace FileMeow.Native
             Tab = tab; Host = host;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             BackColor = Palette.Current.Bg;
-            byteLength = new FileInfo(tab.Path).Length;
             byte[] bytes = File.ReadAllBytes(tab.Path);
             imageStream = new MemoryStream(bytes);
             try

@@ -2,7 +2,7 @@ import { mkdir, copyFile, readdir, stat, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const nm = path.join(root, 'node_modules');
 const out = path.join(root, 'public', 'vendor');
 

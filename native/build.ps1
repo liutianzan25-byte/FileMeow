@@ -34,14 +34,12 @@ $refs += '/r:' + (Join-Path $here 'lib\ScintillaNET.dll')
 $refs += '/r:' + (Join-Path $here 'lib\PdfiumViewer.dll')
 $webViewLib = Join-Path $here 'lib\webview2'
 if (-not (Test-Path (Join-Path $webViewLib 'Microsoft.Web.WebView2.Core.dll'))) {
-  # Compatibility for developer checkouts that predate the vendored SDK files.
-  $webViewLib = Join-Path $root 'webview2\sdk\lib\net462'
+  throw 'WebView2 SDK files are missing from native\lib\webview2.'
 }
 $refs += '/r:' + (Join-Path $webViewLib 'Microsoft.Web.WebView2.Core.dll')
 $refs += '/r:' + (Join-Path $webViewLib 'Microsoft.Web.WebView2.WinForms.dll')
 
 $sources = Get-ChildItem (Join-Path $here 'src') -Recurse -Filter *.cs | Where-Object { $_.Name -ne 'TestMain.cs' } | ForEach-Object { $_.FullName }
-$sources += Join-Path $root 'webview2\src\Server.cs'
 if ($sources.Count -lt 10) { throw 'Native source files missing.' }
 
 $buildDir = Join-Path $here '..\artifacts\native-obj'
@@ -70,7 +68,7 @@ foreach ($dll in @('Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.Wi
 }
 $webViewLoader = Join-Path $webViewLib 'WebView2Loader.dll'
 if (-not (Test-Path $webViewLoader)) {
-  $webViewLoader = Join-Path $root 'webview2\sdk\runtimes\win-x64\native\WebView2Loader.dll'
+  throw 'WebView2Loader.dll is missing from native\lib\webview2.'
 }
 Copy-Item -LiteralPath $webViewLoader -Destination (Join-Path $OutDir 'WebView2Loader.dll') -Force
 # Original 1.1.2 SVG icon masks, pre-rendered as white PNGs and tinted by the
@@ -108,7 +106,7 @@ if (-not $SkipOfficeModule) {
   New-Item -ItemType Directory -Force -Path $moduleOut | Out-Null
   Copy-Item -LiteralPath (Join-Path $root 'public') -Destination (Join-Path $moduleOut 'public') -Recurse -Force
   Copy-Item -LiteralPath (Join-Path $root 'office') -Destination (Join-Path $moduleOut 'office') -Recurse -Force
-  Copy-Item -LiteralPath (Join-Path $root 'webview2\bridge') -Destination (Join-Path $moduleOut 'bridge') -Recurse -Force
+  Copy-Item -LiteralPath (Join-Path $here 'assets\bridge') -Destination (Join-Path $moduleOut 'bridge') -Recurse -Force
   Write-Host 'office-webview: in-tab WebView2 assets (system runtime, no bundled Chromium)'
 
   # Full Excel / PowerPoint editing: GenOffice's original main-process hosts
@@ -128,7 +126,7 @@ $bytes = ($files | Measure-Object -Property Length -Sum).Sum
 Write-Host ("built: {0} files, {1:N2} MB -> {2}" -f $files.Count, ($bytes / 1MB), (Join-Path $OutDir 'FileMeow.exe'))
 
 $report = [ordered]@{
-  version = '2.1.0'; edition = 'Native'; builtAt = (Get-Date).ToString('o')
+  version = '2.1.1'; edition = 'Native'; builtAt = (Get-Date).ToString('o')
   files = $files.Count; bytes = $bytes
   exeBytes = (Get-Item (Join-Path $OutDir 'FileMeow.exe')).Length
   compiler = (& $csc 2>&1 | Select-Object -First 1)

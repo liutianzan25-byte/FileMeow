@@ -14,10 +14,12 @@ namespace FileMeow.Native
         private readonly Scintilla editor = new Scintilla();
         private readonly MarkdownPreview preview;
         private readonly FindWidget findWidget;
+        private readonly PaneGrip splitGrip = new PaneGrip();
         private readonly Timer previewTimer = new Timer();
         private readonly Timer outlineTimer = new Timer();
         private readonly bool markdown;
         private string mode = "source";
+        private double splitRatio = 0.46;
         private TextEncodingInfo encoding;
         private long byteLength;
         private bool truncated;
@@ -60,6 +62,19 @@ namespace FileMeow.Native
             Controls.Add(editor);
             findWidget.Visible = false;
             Controls.Add(findWidget);
+            if (Host != null) splitRatio = Host.SplitRatio;
+            splitGrip.Visible = false;
+            splitGrip.PanelTone = false;
+            splitGrip.Moved += SplitGripMoved;
+            splitGrip.DragCompleted += delegate { if (Host != null) Host.SavePaneLayout(); };
+            splitGrip.ResetRequested += delegate
+            {
+                splitRatio = 0.46;
+                if (Host != null) Host.SplitRatio = splitRatio;
+                LayoutModes();
+                if (Host != null) Host.SavePaneLayout();
+            };
+            Controls.Add(splitGrip);
             // Force handle creation so native editor settings can be applied before the first paint.
             IntPtr forced = editor.Handle;
             ConfigureEditor();
@@ -504,21 +519,51 @@ namespace FileMeow.Native
             {
                 // Original 1.1.2 lays out split mode as preview-left (54%) and
                 // source-right (46%, --split-w: 46%).
-                int previewW = Math.Max(80, (int)Math.Round(Width * 0.54));
+                int previewW = SplitBoundaryX();
                 preview.Bounds = new Rectangle(0, 0, previewW, Height);
                 editor.Bounds = UiDpi.P(new Rectangle(previewW, 0, Math.Max(0, Width - previewW), Height));
+                splitGrip.Visible = true;
+                // Keep the handle on the editor side of the boundary so the
+                // preview's WebView2 surface does not cover part of it.
+                splitGrip.Bounds = new Rectangle(previewW, 0, 5, Height);
+                splitGrip.BringToFront();
             }
             else if (markdown && mode == "preview")
             {
+                splitGrip.Visible = false;
                 editor.Bounds = UiDpi.P(new Rectangle(0, 0, Width, Height));
                 preview.Bounds = new Rectangle(0, 0, Width, Height);
             }
             else
             {
+                splitGrip.Visible = false;
                 editor.Bounds = UiDpi.P(new Rectangle(0, 0, Width, Height));
                 preview.Bounds = new Rectangle(0, 0, Width, Height);
             }
             LayoutFindWidget();
+        }
+
+        private int SplitBoundaryX()
+        {
+            return Math.Max(80, (int)Math.Round(Width * (1.0 - splitRatio)));
+        }
+
+        private void SplitGripMoved(int delta)
+        {
+            if (Width <= 0) return;
+            // splitRatio is the source pane's share; dragging the divider to
+            // the right gives more room to the preview on the left.
+            splitRatio = Math.Max(0.2, Math.Min(0.8, splitRatio - delta / (double)Width));
+            if (Host != null) Host.SplitRatio = splitRatio;
+            LayoutModes();
+        }
+        internal bool TestSplitGripVisible { get { return splitGrip.Visible; } }
+        internal void TestNudgeSplit(int delta) { SplitGripMoved(delta); }
+        internal void TestResetSplit()
+        {
+            splitRatio = 0.46;
+            if (Host != null) Host.SplitRatio = splitRatio;
+            LayoutModes();
         }
 
         internal void LayoutFindWidget()
@@ -543,7 +588,7 @@ namespace FileMeow.Native
             base.OnPaint(e);
             if (markdown && mode == "split")
             {
-                int x = Math.Max(80, (int)Math.Round(Width * 0.54));
+                int x = SplitBoundaryX();
                 Graphics g = UiDpi.BeginPaint(e.Graphics);
                 using (Pen pen = new Pen(Palette.Current.LineSoft)) g.DrawLine(pen, x, 0, x, Height);
             }
@@ -639,7 +684,7 @@ namespace FileMeow.Native
         {
             get
             {
-                string s = EncodingName + "  ·  " + UiDraw.FormatBytes(byteLength) + "  ·  " + editor.Lines.Count + " 行";
+                string s = EncodingName + "  ·  " + editor.Lines.Count + " 行";
                 if (truncated) s += "  ·  已截断（只读）";
                 return s;
             }
@@ -712,7 +757,7 @@ namespace FileMeow.Native
             return count;
         }
 
-        public void ShowFind(bool replace)
+        public override void ShowFind(bool replace)
         {
             // Original 1.1.2: Ctrl+F / Ctrl+H from preview switches to the
             // source mode first, then opens the in-editor floating widget.

@@ -14,7 +14,6 @@ namespace FileMeow.Native
         private sealed class Hit { public Rectangle Rect; public string Key; public bool Action; }
         private readonly List<Hit> hits = new List<Hit>();
         private AppSettings settings = new AppSettings();
-        private string memoryText = "";
         private string hoverKey = "";
 
         public SettingsPane()
@@ -27,10 +26,9 @@ namespace FileMeow.Native
             Palette.Changed += PaletteChanged;
         }
         private void PaletteChanged(object sender, EventArgs e) { BackColor = Palette.Current.BgPanel; Invalidate(); }
-        public void SetData(AppSettings s, string memory)
+        public void SetData(AppSettings s)
         {
             settings = s == null ? new AppSettings() : s.Clone();
-            memoryText = memory ?? "";
             Invalidate();
         }
         private void AddHit(Rectangle r, string key, bool action) { Hit h = new Hit(); h.Rect = r; h.Key = key; h.Action = action; hits.Add(h); }
@@ -55,13 +53,8 @@ namespace FileMeow.Native
             DrawHint(g, p, x, w, ref y, "记录最多在本地保留 30 天；缩小查看范围不会删除已存记录。选「从不保留」会立即清空并停止记录。");
             DrawHint(g, p, x, w, ref y, "恢复范围从上次保存标签页会话的时间开始计算；选「从不打开」则不恢复。");
             y += 4;
-            DrawGroup(g, p, "性能", ref y);
-            Rectangle mr = new Rectangle(x, y, w, 30);
-            UiDraw.Text(g, "当前工作集", UiFonts.Body, p.Text, new Rectangle(x, y, 120, 30), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            UiDraw.Text(g, memoryText, UiFonts.Small, p.TextMuted, new Rectangle(x + 110, y, w - 110, 30), TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
-            y += 32;
+            DrawGroup(g, p, "其他", ref y);
             int bx = x;
-            bx = DrawPillButton(g, p, bx, y, "释放内存", "release", true);
             bx = DrawPillButton(g, p, bx, y, "检查更新", "update", false);
             DrawPillButton(g, p, bx, y, "GitHub", "github", false);
             y += 42;
@@ -69,7 +62,6 @@ namespace FileMeow.Native
             UiDraw.Text(g, "FileMeow " + AppInfo.Version + " · Native", UiFonts.Bold, p.Text, new Rectangle(x, y, w, 26), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             y += 28;
             DrawHint(g, p, x, w, ref y, "原生界面 · .NET Framework 4.8 · Office 标签按需使用系统 WebView2，不内置 Chromium。");
-            DrawHint(g, p, x, w, ref y, "配置、收藏与最近记录沿用 ~/.qoder-file-meow/config.json。");
             y += 20;
             AutoScrollMinSize = new Size(0, Math.Max(y, 500));
             g.ResetTransform();
@@ -235,12 +227,10 @@ namespace FileMeow.Native
             UpdateLayout(); Invalidate();
         }
         public void SetRows(List<CanvasRow> rows, string emptyText) { list.SetEmptyText(emptyText); list.SetRows(rows); }
-        public void SetSettings(AppSettings s, string memoryText) { settingsPane.SetData(s, memoryText); }
+        public void SetSettings(AppSettings s) { settingsPane.SetData(s); }
         public void SetSearchText(string text) { if (searchBox.Text != text) searchBox.Text = text ?? ""; }
         public string SearchText { get { return searchBox.Text; } }
         public void FocusSearch() { if (searchBox.Visible) { searchBox.Focus(); searchBox.SelectAll(); } }
-        public void SetSettingsMemory(string memoryText) { if (Mode == SidebarMode.Settings) settingsPane.SetData(HostingSettings, memoryText); }
-        public AppSettings HostingSettings = new AppSettings();
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); UpdateLayout(); }
         private void UpdateLayout()

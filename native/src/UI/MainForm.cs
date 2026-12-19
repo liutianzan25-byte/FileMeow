@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -21,7 +20,6 @@ namespace FileMeow.Native
         private TabItem active;
         private readonly HashSet<string> expandedDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private string workspaceRoot;
-        private string memoryText = "";
         private string statusNote = "";
         private DateTime statusNoteUntil = DateTime.MinValue;
         private int untitledCounter = 0;
@@ -29,11 +27,14 @@ namespace FileMeow.Native
         private bool allowClose = false;
         private bool sidebarVisible = false;
         private SidebarMode sidebarMode = SidebarMode.Explorer;
+        private int sidebarWidth = 280;
+        private double splitRatio = 0.46;
 
         private DoubleBufferedPanel surface, contentHost;
         private TopBar topBar;
         private ActivityRail rail;
         private SidebarView sidebar;
+        private PaneGrip sidebarGrip;
         private TabStrip tabStrip;
         private StatusBar statusBar;
         private WelcomeView welcome;
@@ -57,6 +58,7 @@ namespace FileMeow.Native
         {
             startupArgs = args ?? new string[0];
             Store = new AppStore(AppStore.DefaultHome());
+            Store.LoadLayoutState(out sidebarWidth, out splitRatio);
             Palette.SetTheme(Store.Settings.Theme);
             BuildForm();
             BuildControls();
@@ -73,7 +75,7 @@ namespace FileMeow.Native
                 // our message filter seeing it, close the palette instead of
                 // leaving it stuck with no keyboard focus.
                 if (paletteOpen && palette != null && !palette.ContainsFocus) HidePalette();
-                UpdateMemory(); UpdateStatus();
+                UpdateStatus();
             };
             watchTimer.Interval = 450;
             watchTimer.Tick += WatchTimerTick;
@@ -112,6 +114,13 @@ namespace FileMeow.Native
             sidebar.SearchRequested += OnSidebarSearchRequested; sidebar.HeaderAction += OnSidebarHeaderAction;
             sidebar.SettingChanged += OnSettingChanged; sidebar.SettingsAction += OnSettingsAction;
             surface.Controls.Add(sidebar);
+            sidebarGrip = new PaneGrip();
+            sidebarGrip.PanelTone = true;
+            sidebarGrip.Visible = false;
+            sidebarGrip.Moved += delegate(int delta) { SetSidebarWidth(sidebarWidth + delta); };
+            sidebarGrip.DragCompleted += delegate { SaveSessionState(); };
+            sidebarGrip.ResetRequested += delegate { SetSidebarWidth(280); SaveSessionState(); };
+            surface.Controls.Add(sidebarGrip);
             tabStrip = new TabStrip(); tabStrip.TabSelected += OnTabSelected; tabStrip.TabCloseRequested += OnTabCloseRequested;
             tabStrip.ModeClicked += OnModeClicked; tabStrip.FavoriteClicked += ToggleFavoriteActive;
             tabStrip.PrintClicked += PrintActive;
@@ -148,7 +157,7 @@ namespace FileMeow.Native
             if (surface == null) return;
             Palette p = Palette.Current;
             BackColor = p.Bg; surface.BackColor = p.Bg; contentHost.BackColor = p.Bg;
-            ApplyWindowChrome(); NativeMethods.ApplyScrollbars(this); Invalidate(true); LayoutChildren(); UpdateMemory(); UpdateStatus();
+            ApplyWindowChrome(); NativeMethods.ApplyScrollbars(this); Invalidate(true); LayoutChildren(); UpdateStatus();
         }
 
         protected override void OnResize(EventArgs e)
@@ -169,14 +178,21 @@ namespace FileMeow.Native
             if (surface == null || topBar == null) return;
             int w = surface.ClientSize.Width, h = surface.ClientSize.Height;
             if (w <= 0 || h <= 0) return;
-            const int topH = 44, railW = 46, sidebarW = 280, statusH = 25;
+            const int topH = 44, railW = 46, statusH = 25;
             topBar.Bounds = new Rectangle(0, 0, w, topH);
             statusBar.Bounds = new Rectangle(0, h - statusH, w, statusH);
             int bodyH = Math.Max(0, h - topH - statusH);
             rail.Bounds = new Rectangle(0, topH, railW, bodyH);
-            if (sidebarVisible) { sidebar.Visible = true; sidebar.Bounds = new Rectangle(railW, topH, sidebarW, bodyH); }
-            else sidebar.Visible = false;
-            int cx = railW + (sidebarVisible ? sidebarW : 0); int cw = Math.Max(0, w - cx);
+            if (sidebarVisible)
+            {
+                sidebar.Visible = true;
+                sidebar.Bounds = new Rectangle(railW, topH, sidebarWidth, bodyH);
+                sidebarGrip.Visible = true;
+                sidebarGrip.Bounds = new Rectangle(railW + sidebarWidth - 4, topH, 8, bodyH);
+                sidebarGrip.BringToFront();
+            }
+            else { sidebar.Visible = false; sidebarGrip.Visible = false; }
+            int cx = railW + (sidebarVisible ? sidebarWidth : 0); int cw = Math.Max(0, w - cx);
             int tabH = tabs.Count > 0 ? 33 : 0;
             tabStrip.Visible = tabH > 0; tabStrip.Bounds = new Rectangle(cx, topH, cw, tabH);
             contentHost.Bounds = new Rectangle(cx, topH + tabH, cw, Math.Max(0, bodyH - tabH));
@@ -188,6 +204,23 @@ namespace FileMeow.Native
                 palette.Bounds = new Rectangle((surface.Width - pw) / 2, Math.Max(68, surface.Height / 7), pw, ph);
             }
         }
+
+        internal double SplitRatio
+        {
+            get { return splitRatio; }
+            set { splitRatio = Math.Max(0.2, Math.Min(0.8, value)); }
+        }
+        private void SetSidebarWidth(int width)
+        {
+            int next = Math.Max(190, Math.Min(560, width));
+            if (next == sidebarWidth) return;
+            sidebarWidth = next;
+            LayoutChildren();
+        }
+        internal int TestSidebarWidth { get { return sidebarWidth; } }
+        internal double TestSplitRatio { get { return splitRatio; } }
+        internal void TestDragSidebar(int delta) { SetSidebarWidth(sidebarWidth + delta); }
+        internal void SavePaneLayout() { SaveSessionState(); }
 
         private void FitContentViews()
         {
@@ -270,7 +303,7 @@ namespace FileMeow.Native
             if (initialized) return; initialized = true;
             try { Application.AddMessageFilter(this); } catch { }
             RestoreStartup();
-            UpdateMemory(); UpdateStatus();
+            UpdateStatus();
         }
 
         private void RestoreStartup()
@@ -303,22 +336,6 @@ namespace FileMeow.Native
             return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
         }
 
-        private void UpdateMemory()
-        {
-            try
-            {
-                Process proc = Process.GetCurrentProcess(); proc.Refresh();
-                long ws = proc.WorkingSet64;
-                memoryText = (ws / 1048576.0).ToString("0.0") + " MB";
-                if (sidebar != null && sidebarVisible && sidebarMode == SidebarMode.Settings)
-                {
-                    sidebar.HostingSettings = Store.Settings.Clone();
-                    sidebar.SetSettingsMemory(memoryText);
-                }
-            }
-            catch { }
-        }
-
         private void UpdateStatus()
         {
             if (statusBar == null) return;
@@ -334,10 +351,27 @@ namespace FileMeow.Native
                 detail = active.View.StatusDetail; cursor = active.View.CursorDetail;
                 if (active.IsDirty) detail = "未保存  ·  " + detail;
                 else if (!active.View.CanSave) detail = "只读  ·  " + detail;
+                string size = ActiveFileSizeText();
+                if (size.Length > 0) detail = size + "  ·  " + detail;
             }
             if (statusNote.Length > 0 && DateTime.Now < statusNoteUntil) detail = statusNote + "  ·  " + detail;
-            string right = (memoryText.Length > 0 ? memoryText + "  ·  " : "") + tabs.Count + " 个标签  ·  " + AppInfo.Version + " Native";
+            string right = tabs.Count + " 个标签  ·  " + AppInfo.Version + " Native";
             statusBar.Set(left, tone, detail, cursor, right);
+        }
+
+        /// <summary>Actual size of the active file (or the text in a new unsaved buffer), never process memory.</summary>
+        private string ActiveFileSizeText()
+        {
+            if (active == null || active.View == null) return "";
+            try
+            {
+                if (!string.IsNullOrEmpty(active.Path) && File.Exists(active.Path))
+                    return UiDraw.FormatBytes(new FileInfo(active.Path).Length);
+                TextDocumentView text = active.View as TextDocumentView;
+                if (text != null) return UiDraw.FormatBytes(Encoding.UTF8.GetByteCount(text.PlainText ?? ""));
+            }
+            catch { }
+            return "";
         }
 
         private void ShowStatusNote(string text)
@@ -362,6 +396,8 @@ namespace FileMeow.Native
         {
             List<BarButton> modes = new List<BarButton>();
             TextDocumentView tv = active == null ? null : active.View as TextDocumentView;
+            PdfDocumentView pdf = active == null ? null : active.View as PdfDocumentView;
+            tabStrip.SetPdfView(pdf);
             if (tv != null && active.Kind == FileKind.Markdown)
             {
                 List<ModeOption> mv = tv.GetModes();
@@ -377,6 +413,21 @@ namespace FileMeow.Native
         public bool PreFilterMessage(ref Message m)
         {
             if (!initialized || IsDisposed) return false;
+            // The borderless shell has no padding. Controls such as Scintilla,
+            // PDFium and WebView2 cover the outer pixels, so their WM_NCHITTEST
+            // never reaches the form. Catch the mouse-down here (all of them
+            // deliver posted mouse messages through this thread's message loop)
+            // and hand it to Windows' native non-client resize loop.
+            if (m.Msg == 0x0201 && !paletteOpen)
+            {
+                int resizeHit = NativeMethods.ResizeHitFromCursor(this);
+                if (resizeHit != 0)
+                {
+                    NativeMethods.ReleaseCapture();
+                    NativeMethods.SendMessage(Handle, NativeMethods.WM_NCLBUTTONDOWN, (IntPtr)resizeHit, IntPtr.Zero);
+                    return true;
+                }
+            }
             // A palette is a modal-feeling overlay. Esc must close it no matter
             // which child currently owns focus, and a click on the underlying
             // native UI should dismiss it instead of leaving it stuck on screen.

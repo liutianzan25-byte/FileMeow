@@ -1,22 +1,15 @@
 {
   "name": "qoder-file-meow",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
-  "description": "Standalone file preview & light editor extracted from the Qoder preview panel",
+  "description": "FileMeow native file workspace (C# WinForms, Scintilla, PDFium and WebView2 renderer assets)",
   "type": "module",
-  "main": "electron/main.cjs",
   "scripts": {
-    "vendor": "node scripts/copy-vendor.mjs",
-    "postinstall": "node scripts/copy-vendor.mjs",
-    "samples": "node scripts/make-samples.mjs",
-    "start": "node server/index.js",
-    "desktop": "electron .",
-    "test:ui": "electron scripts/ui-test.cjs",
-    "test:memory": "node scripts/test-memory-budget.mjs",
-    "dist": "node scripts/build-portable.mjs",
-    "installer": "node scripts/build-installer.mjs"
+    "vendor": "node native/scripts/copy-vendor.mjs",
+    "postinstall": "node native/scripts/copy-vendor.mjs"
   },
   "dependencies": {
+    "@bitclub.ai/opendesk-office": "0.3.9",
     "@highlightjs/cdn-assets": "^11.11.1",
     "codemirror": "^5.65.20",
     "dompurify": "^3.3.0",
@@ -29,8 +22,6 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
-    "@bitclub.ai/opendesk-office": "0.3.9",
-    "electron": "^45.4.1",
     "vite": "^7.3.8"
   }
 }

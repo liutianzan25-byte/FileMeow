@@ -1,4 +1,10 @@
-# GenOffice → WebView2 bridge: contract inventory
+# GenOffice → WebView2 bridge: migration notes
+
+> This is the bridge design/migration record. The old Electron host, standalone
+> `webview2/` experiment and legacy test scripts have been removed. The current
+> shared implementation lives in `native/src/Hosting/Server.cs` and
+> `native/assets/bridge/word-desktop-shim.js`; paths below describe the
+> historical investigation unless stated otherwise.
 
 Status: **server half done, renderer half not started.**
 
@@ -494,7 +500,7 @@ via `scripts\run-tests.ps1`.
 
 ## Final native integration (in-tab WebView2)
 
-The production FileMeow 2.1.0 shell now lives in `native/` and embeds WebView2 per Office
+The production FileMeow 2.1.1 shell now lives in `native/` and embeds WebView2 per Office
 tab instead of launching this folder's standalone window. The same C# `HttpServer`
 from `src/Server.cs` runs in-process for its loopback endpoints and Word RPC bridge.
 

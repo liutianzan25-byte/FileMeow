@@ -140,7 +140,7 @@ namespace FileMeow.Native
         private readonly long totalBytes;
         private readonly int shownBytes;
 
-        public override string StatusDetail { get { return "十六进制  ·  " + UiDraw.FormatBytes(totalBytes) + (shownBytes < totalBytes ? "  ·  仅显示前 " + UiDraw.FormatBytes(shownBytes) : "") + "  ·  只读"; } }
+        public override string StatusDetail { get { return "十六进制" + (shownBytes < totalBytes ? "  ·  仅显示前 " + UiDraw.FormatBytes(shownBytes) : "  ·  完整内容") + "  ·  只读"; } }
         public override string CursorDetail { get { return "二进制内容 · 只读预览"; } }
 
         public BinaryView(TabItem tab, MainForm host)

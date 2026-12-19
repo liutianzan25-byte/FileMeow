@@ -110,6 +110,15 @@ namespace FileMeow.Native
             tab.View = view;
             view.ContentStateChanged += delegate { OnViewStateChanged(tab); };
             view.OutlineChanged += delegate { OnViewOutlineChanged(tab); };
+            PdfDocumentView pdf = view as PdfDocumentView;
+            if (pdf != null) pdf.ViewStateChanged += delegate
+            {
+                if (active != tab) return;
+                tabStrip.SetPdfView(pdf);
+                tabStrip.Rebuild();
+                tabStrip.Invalidate();
+                UpdateStatus();
+            };
             contentHost.Controls.Add(view);
             view.Visible = false;
         }
@@ -177,7 +186,7 @@ namespace FileMeow.Native
             {
                 List<string> paths = new List<string>();
                 foreach (TabItem t in tabs) if (t.Path != null && !t.IsVirtual) paths.Add(t.Path);
-                Store.SaveSession(paths, active == null ? null : active.Path, AppStore.NowMs());
+                Store.SaveSession(paths, active == null ? null : active.Path, AppStore.NowMs(), sidebarWidth, splitRatio);
             }
             catch { }
         }
@@ -390,9 +399,8 @@ namespace FileMeow.Native
 
         private void ShowFind(bool replace)
         {
-            TextDocumentView tv = active == null ? null : active.View as TextDocumentView;
-            if (tv == null) { ShowStatusNote("当前文件不支持文本查找。"); return; }
-            tv.ShowFind(replace);
+            if (active == null || active.View == null || !active.View.SupportsFind) { ShowStatusNote("当前文件不支持查找。"); return; }
+            active.View.ShowFind(replace);
             BuildBarButtons(); UpdateStatus();
         }
     }

@@ -46,7 +46,7 @@ namespace FileMeow.Core
             Check(RangeSpec.Normalize(99, 3) == 30, "range is capped at 30 days", "");
             Check(RangeSpec.Normalize(-5, 3) == 0, "negative range becomes 0", "");
             Check(RangeSpec.RecentLabel(0) == "从不保留" && RangeSpec.RecentLabel(3) == "3 天" && RangeSpec.RecentLabel(7) == "一周" && RangeSpec.RecentLabel(14) == "两周" && RangeSpec.RecentLabel(30) == "一个月", "recent labels match 1.1.x", "");
-            Check(RangeSpec.RestoreLabel(0) == "从不打开" && RangeSpec.RestoreLabel(1) == "1 天内" && RangeSpec.RestoreLabel(7) == "一周内" && RangeSpec.RestoreLabel(30) == "一个月内", "restore labels match 1.1.x", "");
+            Check(RangeSpec.RestoreLabel(0) == "从不打开" && RangeSpec.RestoreLabel(1) == "1 天" && RangeSpec.RestoreLabel(3) == "3 天" && RangeSpec.RestoreLabel(7) == "一周" && RangeSpec.RestoreLabel(30) == "一个月", "history and restore ranges use the same wording without 内", "");
 
             AppSettings defaults = new AppSettings();
             Check(defaults.RecentDays == 3 && defaults.RestoreDays == 30 && defaults.Theme == "dark" && defaults.WordWrap, "default settings (3 days / 30 days / dark / wrap)", "");
@@ -109,6 +109,13 @@ namespace FileMeow.Core
                 Check(store.LoadRestorableSession(now, out active).Count == 0, "invalid savedAt is rejected", "");
                 File.WriteAllText(store.SessionPath, "{\"savedAt\":" + now + ",\"files\":[\"" + Path.Combine(home, "config.json").Replace("\\", "\\\\") + "\"]}");
                 Check(store.LoadRestorableSession(now, out active).Count == 1, "just-saved session is restorable", "");
+                store.SaveSession(new string[] { Path.Combine(home, "config.json") }, "", now, 333, 0.57);
+                int savedSidebar; double savedSplit;
+                store.LoadLayoutState(out savedSidebar, out savedSplit);
+                Check(savedSidebar == 333 && Math.Abs(savedSplit - 0.57) < 0.0001, "custom sidebar width and split ratio persist in the session", "sidebar=" + savedSidebar + "; split=" + savedSplit);
+                File.WriteAllText(store.SessionPath, "{not json");
+                store.LoadLayoutState(out savedSidebar, out savedSplit);
+                Check(savedSidebar == 280 && Math.Abs(savedSplit - 0.46) < 0.0001, "broken layout state falls back to default widths", "sidebar=" + savedSidebar + "; split=" + savedSplit);
             }
             finally { try { Directory.Delete(home, true); } catch { } }
 

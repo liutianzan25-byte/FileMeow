@@ -51,6 +51,36 @@ namespace FileMeow.Native
         public const int DWMWA_BORDER_COLOR = 34;
         public const int SW_RESTORE = 9, SW_MAXIMIZE = 3, SW_MINIMIZE = 6;
 
+        /// <summary>
+        /// Pure hit-testing rule for the borderless window's resize rim. The app
+        /// deliberately draws its own chrome with no padding, so this same rule
+        /// is shared by custom controls (for resize cursors) and the message
+        /// filter (for child controls such as Scintilla, PDFium and WebView2).
+        /// </summary>
+        public static int ResizeHitAt(Size clientSize, Point point, int edge)
+        {
+            if (clientSize.Width <= edge * 2 || clientSize.Height <= edge * 2) return 0;
+            bool left = point.X >= 0 && point.X < edge;
+            bool right = point.X >= clientSize.Width - edge && point.X < clientSize.Width;
+            bool top = point.Y >= 0 && point.Y < edge;
+            bool bottom = point.Y >= clientSize.Height - edge && point.Y < clientSize.Height;
+            if (!left && !right && !top && !bottom) return 0;
+            if (top) return left ? HTTOPLEFT : (right ? HTTOPRIGHT : HTTOP);
+            if (bottom) return left ? HTBOTTOMLEFT : (right ? HTBOTTOMRIGHT : HTBOTTOM);
+            return left ? HTLEFT : HTRIGHT;
+        }
+
+        public static int ResizeHitFromCursor(Control control)
+        {
+            try
+            {
+                Form form = control == null ? null : control.FindForm();
+                if (form == null || form.WindowState != FormWindowState.Normal || !form.IsHandleCreated) return 0;
+                return ResizeHitAt(form.ClientSize, form.PointToClient(Cursor.Position), UiDpi.Px(5));
+            }
+            catch { return 0; }
+        }
+
         public static void ApplyWindowTheme(IntPtr hwnd, bool dark, Color border)
         {
             try

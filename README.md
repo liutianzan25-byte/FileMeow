@@ -16,7 +16,7 @@ Multi-format Preview · Recent Files · Favorites · Lightweight Editing
 
 ---
 
-> **当前主线：FileMeow 2.1.0 Native**。主窗口、编辑器与文件工作台使用原生
+> **当前主线：FileMeow 2.1.1 Native**。主窗口、编辑器与文件工作台使用原生
 > .NET WinForms；Markdown 预览在原版同源 HTML 渲染器中呈现，由标签内按需加载的系统
 > WebView2 承载；Word / Excel / PowerPoint 标签页同样只在标签内使用系统 WebView2。
 > 不捆绑 Chromium，不启动第二个 FileMeow 窗口。
@@ -25,7 +25,8 @@ Multi-format Preview · Recent Files · Favorites · Lightweight Editing
 > tag `v1.1.2-electron-backup` / tag `v2.0.0-fail`。失败复盘见
 > [docs/filemeow-2.0-postmortem.md](docs/filemeow-2.0-postmortem.md)。
 >
-> 版本更新记录：[2.1.0](docs/release-notes/v2.1.0.md) ·
+> 版本更新记录：[2.1.1](docs/release-notes/v2.1.1.md) ·
+> [2.1.0](docs/release-notes/v2.1.0.md) ·
 > [2.0.1（重写，含与 1.1.2 的对比）](docs/release-notes/v2.0.1.md)。
 
 FileMeow 是一个**轻量化文件工作台**（Lightweight File Workspace）。它把文件打开、
@@ -43,7 +44,7 @@ FileMeow 是一个**轻量化文件工作台**（Lightweight File Workspace）�
 | Word | `.docx` | 标签内 WebView2 桥接 + GenOffice 完整编辑器（标题、段落、表格、格式、保存） |
 | Excel | `.xlsx` `.xlsm` | 标签内 WebView2 桥接 + Univer 完整编辑器：单元格、公式、格式、工作表与保存 |
 | PowerPoint | `.pptx` | 标签内 WebView2 桥接 + GenOffice 完整编辑器：幻灯片、文本、形状、图片、备注与保存 |
-| PDF | `.pdf` | PDFium 原生分页渲染 |
+| PDF | `.pdf` | PDFium 原生分页渲染；顶栏 `+ / − / 当前页/总页数`，点击页码跳转，`Ctrl+H` 高亮查找 |
 | 图片 | `.png` `.jpg` `.jpeg` `.gif` `.bmp` `.webp` `.ico` `.tif` `.tiff` | 原生图片视图、缩放、适应窗口 |
 | 压缩包 | `.zip` `.jar` `.war` `.ear` `.nupkg` `.apk` `.tar` `.gz` `.tgz` | 条目树、文本条目预览 |
 | Notebook / HTML / 其他 | `.ipynb` `.html` `.htm` 等 | JSON 源码 / 受控只读预览 |
@@ -57,11 +58,13 @@ FileMeow 是一个**轻量化文件工作台**（Lightweight File Workspace）�
   A4 打印排版；Excel / PowerPoint 打开各自原版的页内打印对话框（分页缩略图、页面范围、
   纸张/方向/缩放等），确认后把它生成的分页文档交给同一个 WebView2 打印预览。
 - 收藏夹、最近打开与标签会话恢复；保留范围在 设置 → 历史记录与恢复 中调整。
+- 窗口四边与四角可拖拽调整宽高；左侧栏分隔线、Markdown 预览/源码分隔线可拖动，
+  双击恢复默认宽度，并在下次启动时恢复上次的宽窄设置。
 - 资源管理器默认关闭，`Ctrl+B` / `Ctrl+Shift+E` 按需打开；支持全文搜索和工作区。
 - 深色 / 浅色主题 `Ctrl+Shift+L`，主题会同步到 WebView Office 页面。
 - 设置与 1.x 的 `~/.qoder-file-meow/config.json` 兼容，保留收藏、最近和会话。
 
-## 2.1.0 Native 架构
+## 2.1.1 Native 架构
 
 ```text
 native/                 C# WinForms 主程序（不是 Electron）
@@ -74,8 +77,8 @@ native/                 C# WinForms 主程序（不是 Electron）
   installer/Setup.cs    单文件安装器 / 卸载器
 native/office-host/     Node 编辑宿主、Electron 兼容 facade 与 preload 桥
 native/lib/             ScintillaNET、PDFium 与 WebView2 SDK 的最小运行依赖
-webview2/src/Server.cs  复用的本地 C# HTTP 服务与 Word RPC 桥
-webview2/bridge/        GenOffice 的 WebView2 preload 兼容层
+native/src/Hosting/Server.cs  进程内本地 HTTP 服务与 Word RPC 桥
+native/assets/bridge/         GenOffice 的 WebView2 preload 兼容层
 public/office-embed.html + public/js/office-embed.js
                         Excel / PowerPoint 无编辑宿主时的只读富预览回退页
 office/                 GenOffice 渲染运行时（发布包携带，源码仓库不入库）
@@ -146,7 +149,7 @@ samples/                各格式示例
   选择“另存为 PDF / Microsoft Print to PDF”导出同一份分页文档。
 
 更细的实现与验证说明见 [native/README.md](native/README.md) 和
-[webview2/OFFICE-BRIDGE.md](webview2/OFFICE-BRIDGE.md)。
+[docs/office-bridge.md](docs/office-bridge.md)。
 
 ## 构建与运行
 
@@ -163,7 +166,7 @@ Evergreen Runtime）；缺少时 Markdown 与 Office 都显示明确的提示和
 # 编译并组装 dist\FileMeow（原生 exe + Markdown/Office WebView2 资源 + Node 编辑宿主）
 powershell -ExecutionPolicy Bypass -File native\build.ps1
 
-# 生成安装包 installer-out\FileMeow-2.1.0.exe（自带负载与卸载器）
+# 生成安装包 installer-out\FileMeow-2.1.1.exe（自带负载与卸载器）
 powershell -ExecutionPolicy Bypass -File native\build-installer.ps1
 
 # 运行
@@ -183,7 +186,7 @@ Word、表格、演示、PDF、网页、数据、代码、Notebook、压缩包�
 测试入口直接编译在原生程序里，使用隔离的用户目录即可不碰真实配置：
 
 ```powershell
-# 50 项核心单元测试
+# 52 项核心单元测试
 dist\FileMeow\FileMeow.exe --self-test artifacts\selftest.txt .
 
 $env:FILEMEOW_HOME = (Join-Path (Get-Location) 'artifacts\ui-home')
@@ -197,8 +200,9 @@ $env:FILEMEOW_HOME = (Join-Path (Get-Location) 'artifacts\office-home')
 dist\FileMeow\FileMeow.exe --office-test artifacts\office-shots .
 ```
 
-- `--ui-test`：31 项原生 UI 回归（Markdown、源码、PDF、设置、搜索、保存、会话恢复、
-  Markdown/PDF 原版打印预览输出、隐藏 Markdown 预览挂起与恢复等；
+- `--ui-test`：51 项原生 UI 回归（Markdown、源码、PDF 顶栏缩放/翻页/高亮查找、状态栏
+  文件大小、窗口与分栏宽度、设置、搜索、保存、会话恢复、Markdown/PDF 打印输出、
+  隐藏 Markdown 预览挂起与恢复等；
   Office 三件套由独立的 `--office-test` 全程在 WebView2 中验证）。
 - `--office-test`：33 项标签内 WebView2 端到端检查（Excel 真实改单元格并保存写回、
   PowerPoint 真实加页并保存为 4 页 PPTX、媒体图片加载、Word 真实插入文字并保存、

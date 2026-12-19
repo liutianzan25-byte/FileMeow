@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 using FileMeow.Core;
@@ -10,29 +11,81 @@ namespace FileMeow.Native
     public sealed class PdfDocumentView : DocumentView
     {
         private readonly PdfViewer viewer = new PdfViewer();
+        private readonly PdfFindWidget findWidget;
+        private readonly Timer pageTimer = new Timer();
         private PdfDocument document;
-        private long byteLength;
+        private int currentPage = 1;
+        private bool suppressScrollTracking;
+        private readonly List<PdfMatch> searchMatches = new List<PdfMatch>();
+        private int searchCurrent = -1;
+        private const int MaxSearchMatches = 2000;
+
+        public event EventHandler ViewStateChanged;
 
         public int PageCount { get { return document == null ? 0 : document.PageCount; } }
+        public int CurrentPage { get { return Math.Max(1, Math.Min(Math.Max(1, PageCount), currentPage)); } }
+        public double Zoom
+        {
+            get
+            {
+                try { return viewer.Renderer.Zoom; }
+                catch { return 1; }
+            }
+        }
+        public int ZoomPercent { get { return (int)Math.Round(Zoom * 100); } }
+        public bool CanZoomIn { get { return Zoom < 5.0 - 0.001; } }
+        public bool CanZoomOut { get { return Zoom > 0.1 + 0.001; } }
+        public override bool SupportsFind { get { return true; } }
+        public override bool SupportsFindReplace { get { return false; } }
         public override string StatusDetail
         {
-            get { return PageCount + " 页  ·  " + UiDraw.FormatBytes(byteLength) + "  ·  PDFium 原生渲染（只读）"; }
+            get { return PageCount + " 页  ·  缩放 " + ZoomPercent + "%  ·  PDFium 原生渲染（只读）"; }
         }
-        public override string CursorDetail { get { return "工具栏可翻页、缩放、打印"; } }
+        public override string CursorDetail { get { return "Ctrl+H 查找  ·  顶部 + / − 缩放、点击页码跳转  ·  Ctrl+Alt+P 打印"; } }
+        internal PdfFindWidget FindWindow { get { return findWidget; } }
+        internal PdfDocument SourceDocument { get { return document; } }
+        internal int SearchMatchCount { get { return searchMatches.Count; } }
+        internal int SearchCurrentMatch { get { return searchCurrent; } }
+        internal bool StockToolbarVisible { get { return viewer.ShowToolbar; } }
+        internal int RawRendererPage { get { try { return viewer.Renderer.Page; } catch { return -1; } } }
+        internal void TestScrollPageDown()
+        {
+            try { viewer.Renderer.PerformScroll(ScrollAction.PageDown, Orientation.Vertical); } catch { }
+        }
+        internal int SearchMarkerCount
+        {
+            get
+            {
+                try { return viewer.Renderer.Markers.Count; }
+                catch { return 0; }
+            }
+        }
 
         public PdfDocumentView(TabItem tab, MainForm host)
         {
             Tab = tab; Host = host;
             BackColor = Palette.Current.Bg;
-            byteLength = new System.IO.FileInfo(tab.Path).Length;
             viewer.Dock = DockStyle.Fill;
             viewer.BorderStyle = BorderStyle.None;
-            viewer.ShowToolbar = true;
+            // The stock PdfiumViewer toolbar is a row of tiny, ordinary-looking
+            // icons. PDF controls now live in the tab strip (+ / − / page).
+            viewer.ShowToolbar = false;
             viewer.ShowBookmarks = false;
             viewer.ZoomMode = PdfViewerZoomMode.FitWidth;
             Controls.Add(viewer);
             document = PdfDocument.Load(tab.Path);
             viewer.Document = document;
+            viewer.Renderer.Scroll += RendererScroll;
+            viewer.Renderer.ZoomChanged += RendererZoomChanged;
+            // PDFium updates its visible-page index during painting; wheel,
+            // scrollbar and programmatic scrolls do not all surface a
+            // Scroll event. A light poll keeps the header label truthful.
+            pageTimer.Interval = 120;
+            pageTimer.Tick += delegate { SyncCurrentPageFromRenderer(); };
+            pageTimer.Start();
+            findWidget = new PdfFindWidget(this);
+            findWidget.Visible = false;
+            Controls.Add(findWidget);
             ApplyTheme();
             Palette.Changed += PaletteChanged;
         }
@@ -45,43 +98,168 @@ namespace FileMeow.Native
             BackColor = p.Bg;
             viewer.BackColor = p.Bg;
             try { viewer.Renderer.BackColor = p.Bg; } catch { }
-            try { ApplyToolStripTheme(viewer, p); } catch { }
+            if (findWidget != null) findWidget.Invalidate();
             viewer.Invalidate(true);
         }
 
-        private static void ApplyToolStripTheme(Control root, Palette p)
+        private void RendererScroll(object sender, ScrollEventArgs e) { SyncCurrentPageFromRenderer(); }
+        private void RendererZoomChanged(object sender, EventArgs e) { NotifyViewStateChanged(); }
+
+        private void SyncCurrentPageFromRenderer()
         {
-            foreach (Control c in root.Controls)
+            if (suppressScrollTracking || document == null) return;
+            int page;
+            try { page = viewer.Renderer.Page + 1; }
+            catch { return; }
+            page = Math.Max(1, Math.Min(PageCount, page));
+            if (page == currentPage) return;
+            currentPage = page;
+            NotifyViewStateChanged();
+        }
+
+        private void NotifyViewStateChanged()
+        {
+            if (ViewStateChanged != null) ViewStateChanged(this, EventArgs.Empty);
+        }
+
+        public void ZoomIn()
+        {
+            try { if (CanZoomIn) viewer.Renderer.ZoomIn(); } catch { }
+            NotifyViewStateChanged();
+            try { FocusContent(); } catch { }
+        }
+
+        public void ZoomOut()
+        {
+            try { if (CanZoomOut) viewer.Renderer.ZoomOut(); } catch { }
+            NotifyViewStateChanged();
+            try { FocusContent(); } catch { }
+        }
+
+        public void GoToPage(int pageNumber)
+        {
+            int target = Math.Max(1, Math.Min(Math.Max(1, PageCount), pageNumber));
+            suppressScrollTracking = true;
+            try { viewer.Renderer.Page = target - 1; }
+            catch { }
+            finally { suppressScrollTracking = false; }
+            currentPage = target;
+            NotifyViewStateChanged();
+        }
+
+        public override void ShowFind(bool replace)
+        {
+            // Ctrl+H is a find-only shortcut for PDFs: read-only documents have
+            // no replace mode, and no search icon is placed in the header.
+            findWidget.Open();
+        }
+
+        internal void LayoutFindWidget()
+        {
+            if (findWidget == null) return;
+            int w = Math.Min(402, Math.Max(300, Width - 36));
+            findWidget.Bounds = new Rectangle(Math.Max(0, Width - w - 18), 8, w, 40);
+        }
+
+        internal List<PdfMatch> SearchPdf(string query, bool matchCase, bool wholeWord)
+        {
+            if (document == null || string.IsNullOrEmpty(query)) return new List<PdfMatch>();
+            try
             {
-                ToolStrip ts = c as ToolStrip;
-                if (ts != null)
+                PdfMatches found = document.Search(query, matchCase, wholeWord);
+                List<PdfMatch> result = new List<PdfMatch>();
+                if (found != null && found.Items != null)
                 {
-                    ts.BackColor = p.BgElev;
-                    ts.ForeColor = p.Text;
-                    ts.GripStyle = ToolStripGripStyle.Hidden;
-                    ts.Renderer = new NativeToolStripRenderer(p);
-                    foreach (ToolStripItem item in ts.Items)
+                    foreach (PdfMatch match in found.Items)
                     {
-                        item.BackColor = p.BgElev; item.ForeColor = p.Text;
-                        ToolStripTextBox tb = item as ToolStripTextBox;
-                        if (tb != null && tb.TextBox != null) { tb.TextBox.BackColor = p.BgInput; tb.TextBox.ForeColor = p.Text; tb.TextBox.BorderStyle = BorderStyle.None; }
-                        ToolStripComboBox cb = item as ToolStripComboBox;
-                        if (cb != null && cb.ComboBox != null) { cb.ComboBox.BackColor = p.BgInput; cb.ComboBox.ForeColor = p.Text; cb.ComboBox.FlatStyle = FlatStyle.Flat; }
-                        ToolStripButton btn = item as ToolStripButton;
-                        if (btn != null) { btn.ForeColor = p.Text; btn.BackColor = p.BgElev; }
+                        if (match == null) continue;
+                        result.Add(match);
+                        if (result.Count >= MaxSearchMatches) break;
                     }
                 }
-                if (c.HasChildren) ApplyToolStripTheme(c, p);
+                return result;
+            }
+            catch { return null; }
+        }
+
+        internal void ApplySearchHighlights(IList<PdfMatch> matches, int currentIndex, bool navigate)
+        {
+            searchMatches.Clear();
+            if (matches != null) foreach (PdfMatch match in matches) if (match != null) searchMatches.Add(match);
+            searchCurrent = searchMatches.Count == 0 ? -1 : Math.Max(0, Math.Min(searchMatches.Count - 1, currentIndex));
+            RebuildSearchMarkers();
+            if (navigate && searchCurrent >= 0) NavigateToSearchMatch(searchCurrent);
+            else
+            {
+                try { viewer.Renderer.Invalidate(true); } catch { }
             }
         }
 
-        public override void FocusContent() { viewer.Focus(); }
+        internal void NavigateToSearchMatch(int index)
+        {
+            if (index < 0 || index >= searchMatches.Count) return;
+            searchCurrent = index;
+            PdfMatch match = searchMatches[index];
+            int page = Math.Max(0, Math.Min(Math.Max(0, PageCount - 1), match.Page));
+            suppressScrollTracking = true;
+            try
+            {
+                viewer.Renderer.Page = page;
+                IList<PdfRectangle> bounds = document == null ? null : document.GetTextBounds(match.TextSpan);
+                if (bounds != null && bounds.Count > 0) viewer.Renderer.ScrollIntoView(bounds[0]);
+            }
+            catch { }
+            finally { suppressScrollTracking = false; }
+            currentPage = page + 1;
+            RebuildSearchMarkers();
+            NotifyViewStateChanged();
+            try { viewer.Renderer.Invalidate(true); } catch { }
+        }
+
+        private void RebuildSearchMarkers()
+        {
+            try { viewer.Renderer.Markers.Clear(); } catch { return; }
+            if (document == null || searchMatches.Count == 0) return;
+            Palette p = Palette.Current;
+            for (int i = 0; i < searchMatches.Count; i++)
+            {
+                bool current = i == searchCurrent;
+                Color fill = current ? Color.FromArgb(125, p.Amber) : Color.FromArgb(60, p.Amber);
+                Color border = current ? p.Orange : Color.FromArgb(150, p.Amber);
+                try
+                {
+                    IList<PdfRectangle> bounds = document.GetTextBounds(searchMatches[i].TextSpan);
+                    if (bounds == null) continue;
+                    foreach (PdfRectangle rect in bounds)
+                    {
+                        if (!rect.IsValid) continue;
+                        viewer.Renderer.Markers.Add(new PdfMarker(rect.Page, rect.Bounds, fill, border, current ? 1.5f : 1f));
+                    }
+                }
+                catch { }
+            }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            LayoutFindWidget();
+        }
+
+        public override void FocusContent()
+        {
+            try { viewer.Renderer.Focus(); } catch { try { viewer.Focus(); } catch { } }
+        }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
                 Palette.Changed -= PaletteChanged;
+                pageTimer.Stop(); pageTimer.Dispose();
+                try { viewer.Renderer.Scroll -= RendererScroll; } catch { }
+                try { viewer.Renderer.ZoomChanged -= RendererZoomChanged; } catch { }
+                try { viewer.Renderer.Markers.Clear(); } catch { }
                 try { viewer.Document = null; } catch { }
                 if (document != null) { document.Dispose(); document = null; }
             }

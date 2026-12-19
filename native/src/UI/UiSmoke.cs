@@ -19,6 +19,7 @@ namespace FileMeow.Native
         internal string TestActiveTitle { get { return active == null ? "" : active.DisplayTitle; } }
         internal bool TestActiveDirty { get { return active != null && active.IsDirty; } }
         internal TextDocumentView TestActiveText { get { return active == null ? null : active.View as TextDocumentView; } }
+        internal PdfDocumentView TestActivePdf { get { return active == null ? null : active.View as PdfDocumentView; } }
         internal DocumentView TestActiveView { get { return active == null ? null : active.View; } }
         internal void TestOpenFiles(string[] paths) { OpenFiles(paths, true, true); }
         internal void TestSelectTab(int index) { if (index >= 0 && index < tabs.Count) SelectTab(tabs[index]); }
@@ -39,6 +40,17 @@ namespace FileMeow.Native
         internal void TestStartSearch(string q) { StartSearch(q); }
         internal void TestShortcut(Keys key, bool shift) { HandleShortcut(key, shift, false); }
         internal bool TestSidebarVisible { get { return sidebarVisible; } }
+        internal bool TestPdfHeaderActive { get { return tabStrip.HasPdfControls; } }
+        internal string TestPdfPageLabel { get { return tabStrip.PdfPageLabel; } }
+        internal bool TestPdfPageEditorVisible { get { return tabStrip.PdfPageEditorVisible; } }
+        internal void TestPdfBeginPageEdit() { tabStrip.TestBeginPdfPageEdit(); }
+        internal void TestPdfSetPageText(string text) { tabStrip.TestSetPdfPageText(text); }
+        internal void TestPdfCommitPage() { tabStrip.TestCommitPdfPage(); }
+        internal string TestStatusDetail { get { return statusBar.DetailText; } }
+        internal string TestStatusRight { get { return statusBar.RightText; } }
+        internal bool TestSidebarGripVisible { get { return sidebarGrip != null && sidebarGrip.Visible; } }
+        internal int TestSidebarControlWidth { get { return sidebar.Width; } }
+        internal void TestSetSplitRatio(double value) { splitRatio = Math.Max(0.2, Math.Min(0.8, value)); }
         internal string TestOfficeWebRoot { get { return OfficeWebHost.FindRoot(); } }
         internal bool TestActiveIsOfficeWeb { get { return active != null && active.View is OfficeWebDocumentView; } }
         internal OfficeWebDocumentView TestActiveOfficeWeb { get { return active == null ? null : active.View as OfficeWebDocumentView; } }
@@ -109,6 +121,11 @@ namespace FileMeow.Native
                 Shot("01-welcome");
                 Check(form.TestTabCount == 0, "first run shows welcome (no tabs restored)", "tabs=" + form.TestTabCount);
                 Check(!string.IsNullOrEmpty(form.TestOfficeWebRoot), "in-tab WebView2 Office assets are packaged", form.TestOfficeWebRoot ?? "missing");
+                Check(NativeMethods.ResizeHitAt(new Size(1000, 800), new Point(1, 400), 10) == NativeMethods.HTLEFT
+                    && NativeMethods.ResizeHitAt(new Size(1000, 800), new Point(998, 400), 10) == NativeMethods.HTRIGHT
+                    && NativeMethods.ResizeHitAt(new Size(1000, 800), new Point(998, 798), 10) == NativeMethods.HTBOTTOMRIGHT
+                    && NativeMethods.ResizeHitAt(new Size(1000, 800), new Point(500, 400), 10) == 0,
+                    "window resize hit-test covers left/right edges, corners, not content", "");
 
                 string samples = Path.Combine(repoRoot, "samples");
                 form.TestOpenFiles(new string[] { Path.Combine(samples, "欢迎使用.md") });
@@ -148,9 +165,24 @@ namespace FileMeow.Native
                 Check(form.TestActiveText != null && form.TestActiveText.Preview.IsRenderReady && !form.TestActiveText.Preview.TestIsSuspended,
                     "visible Markdown preview resumes after suspension", "");
                 Shot("04-markdown-split");
+                TextDocumentView splitView = form.TestActiveText;
+                int previewWidthBefore = splitView.Preview.Width;
+                splitView.TestNudgeSplit(-80); Pump(180);
+                Check(splitView.TestSplitGripVisible && splitView.Preview.Width < previewWidthBefore && form.TestSplitRatio > 0.47,
+                    "Markdown preview/source divider can be dragged to resize both panes", "ratio=" + form.TestSplitRatio + "; preview=" + previewWidthBefore + "->" + splitView.Preview.Width);
+                Shot("04b-markdown-split-resized");
+                splitView.TestResetSplit(); Pump(180);
+                Check(Math.Abs(form.TestSplitRatio - 0.46) < 0.0001 && splitView.Preview.Width == previewWidthBefore,
+                    "double-click-style reset restores the original split ratio", "ratio=" + form.TestSplitRatio);
 
                 form.TestShowSidebar(SidebarMode.Outline); Pump(300);
                 Shot("05-outline");
+                int sidebarBefore = form.TestSidebarWidth;
+                form.TestDragSidebar(50); Pump(180);
+                Check(sidebarBefore == 280 && form.TestSidebarWidth == 330 && form.TestSidebarControlWidth == 330 && form.TestSidebarGripVisible,
+                    "sidebar splitter drag resizes the sidebar and workspace", "width=" + form.TestSidebarWidth + "; control=" + form.TestSidebarControlWidth);
+                Shot("05b-sidebar-resized");
+                form.TestDragSidebar(-50); Pump(140);
                 form.TestShowSidebar(SidebarMode.Settings); Pump(300);
                 Shot("06-settings");
                 form.TestShowSidebar(SidebarMode.Explorer); Pump(300);
@@ -176,6 +208,60 @@ namespace FileMeow.Native
                     Shot("file-" + n.Replace('.', '-'));
                     if (n == "文档.pdf")
                     {
+                        PdfDocumentView pdf = form.TestActivePdf;
+                        Check(pdf != null && !pdf.StockToolbarVisible, "PDF hides the stock icon toolbar", pdf == null ? "no PDF view" : "toolbar=" + pdf.StockToolbarVisible);
+                        Check(form.TestPdfHeaderActive && form.TestPdfPageLabel == "1/3", "PDF header replaces Preview with + / - / current/total page", "label=" + form.TestPdfPageLabel);
+                        string fileSize = UiDraw.FormatBytes(new FileInfo(p).Length);
+                        Check(form.TestStatusDetail.Contains(fileSize) && form.TestStatusRight.IndexOf("MB", StringComparison.OrdinalIgnoreCase) < 0 && form.TestStatusRight.IndexOf("工作集") < 0,
+                            "status bar shows the current file size instead of process memory", "detail=" + form.TestStatusDetail + "; right=" + form.TestStatusRight);
+                        double zoomBefore = pdf == null ? 0 : pdf.Zoom;
+                        if (pdf != null)
+                        {
+                            pdf.ZoomIn(); Pump(220);
+                            Check(pdf.Zoom > zoomBefore + 0.01 && form.TestPdfPageLabel == "1/3", "PDF plus action enlarges pages and keeps the page count", "zoom=" + zoomBefore + "->" + pdf.Zoom);
+                            Shot("file-pdf-zoomed");
+                            pdf.ZoomOut(); Pump(220);
+                            Check(Math.Abs(pdf.Zoom - zoomBefore) < 0.001, "PDF minus action restores the previous zoom", "zoom=" + pdf.Zoom);
+                            pdf.TestScrollPageDown(); Pump(120); pdf.TestScrollPageDown(); Pump(350);
+                            Check(pdf.CurrentPage == 2 && form.TestPdfPageLabel == "2/3",
+                                "PDF page counter follows scrolling", "page=" + pdf.CurrentPage + "; label=" + form.TestPdfPageLabel + "; renderer=" + pdf.RawRendererPage);
+                            pdf.GoToPage(1); Pump(220);
+
+                            form.TestPdfBeginPageEdit(); Pump(100);
+                            Check(form.TestPdfPageEditorVisible, "clicking the PDF page number opens an inline jump editor", "");
+                            form.TestPdfSetPageText("2"); form.TestPdfCommitPage(); Pump(260);
+                            Check(pdf.CurrentPage == 2 && form.TestPdfPageLabel == "2/3" && !form.TestPdfPageEditorVisible,
+                                "PDF page jump moves to the requested page and updates the header", "page=" + pdf.CurrentPage + "; label=" + form.TestPdfPageLabel);
+                            Shot("file-pdf-page2");
+                            form.TestPdfBeginPageEdit(); Pump(80);
+                            form.TestPdfSetPageText("99"); form.TestPdfCommitPage(); Pump(120);
+                            Check(form.TestPdfPageEditorVisible && pdf.CurrentPage == 2, "invalid PDF page stays in the editor without navigating", "page=" + pdf.CurrentPage);
+                            form.TestPdfSetPageText("1"); form.TestPdfCommitPage(); Pump(220);
+
+                            form.TestShortcut(Keys.H, false); Pump(220);
+                            PdfFindWidget pdfFind = pdf.FindWindow;
+                            Check(pdfFind.IsOpen && !pdf.SupportsFindReplace && form.TestPdfHeaderActive,
+                                "Ctrl+H opens PDF find-only mode without adding a header icon", "open=" + pdfFind.IsOpen);
+                            Shot("file-pdf-find-open");
+                            pdfFind.TestSetQuery("PDF"); Pump(220);
+                            Check(pdfFind.MatchCount == 2 && pdfFind.CurrentMatch == 1 && pdf.SearchMarkerCount >= 2 && form.TestPdfPageLabel == "1/3",
+                                "PDF find locates text, highlights matches and starts at the first match", "count=" + pdfFind.MatchCount + "; marks=" + pdf.SearchMarkerCount + "; label=" + form.TestPdfPageLabel);
+                            pdfFind.TestStep(1); Pump(200);
+                            Check(pdfFind.CurrentMatch == 2 && pdf.SearchCurrentMatch == 1, "PDF next match advances through results", "current=" + pdfFind.CurrentMatch);
+                            Shot("file-pdf-find-results");
+                            pdfFind.TestSetQuery("Privacy"); Pump(220);
+                            Check(pdfFind.MatchCount == 1 && pdf.CurrentPage == 3 && form.TestPdfPageLabel == "3/3",
+                                "PDF search jumps to the page containing the match", "count=" + pdfFind.MatchCount + "; page=" + pdf.CurrentPage);
+                            Shot("file-pdf-find-page3");
+                            pdfFind.TestSetQuery("privacy"); Pump(200);
+                            int insensitiveCount = pdfFind.MatchCount;
+                            pdfFind.TestToggleCase(); Pump(180);
+                            Check(insensitiveCount == 1 && pdfFind.MatchCount == 0, "PDF case-sensitive search narrows the result set", "insensitive=" + insensitiveCount + "; sensitive=" + pdfFind.MatchCount);
+                            pdfFind.TestToggleCase(); Pump(180);
+                            pdfFind.Close(); Pump(150);
+                            Check(!pdfFind.IsOpen && pdf.SearchMarkerCount == 0, "closing PDF find clears its highlights", "marks=" + pdf.SearchMarkerCount);
+                            pdf.GoToPage(1); Pump(220);
+                        }
                         form.TestPrintActive();
                         WaitFor(delegate { return Directory.GetFiles(printDir, "print-pdf-*.pdf.ok").Length > 0; }, 20000);
                         string[] printedPdf = Directory.GetFiles(printDir, "print-pdf-*.pdf");
@@ -242,6 +328,9 @@ namespace FileMeow.Native
                 Check(saved && !form.TestActiveDirty && disk == "value = 42\r\nprint(value)\r\n", "Ctrl+S path atomically writes and clears dirty flag", "disk=" + disk.Replace("\r", "\\r").Replace("\n", "\\n"));
                 Shot("14-edited-saved");
                 form.TestActiveText.ReplaceAll("print(value)", "print('FileMeow native')", false, false); Pump(150);
+                form.TestDragSidebar(50);
+                form.TestSetSplitRatio(0.52);
+                form.SavePaneLayout();
 
                 // unsaved guard + forced close for test (the real close prompt is exercised in normal use)
                 form.TestForceClose();
@@ -255,6 +344,8 @@ namespace FileMeow.Native
                 WaitFor(delegate { return form.TestTabCount >= 5; }, 5000); Pump(350);
                 Check(form.TestTabCount >= 5, "saved tab session is restored on restart", "tabs=" + form.TestTabCount);
                 Check(form.TestActiveTitle == "edit-me.py", "saved active tab is restored", form.TestActiveTitle);
+                Check(form.TestSidebarWidth == 330 && Math.Abs(form.TestSplitRatio - 0.52) < 0.0001,
+                    "sidebar and split-pane sizes persist across restart", "sidebar=" + form.TestSidebarWidth + "; split=" + form.TestSplitRatio);
                 Shot("15-session-restored");
                 form.TestForceClose(); Pump(250);
                 Check(form.IsDisposed, "restored form closes in test mode", "");

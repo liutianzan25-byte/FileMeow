@@ -1,5 +1,11 @@
 # 更新记录
 
+## 2.1.1 — 2026-12-19
+
+修复了一些问题，提升了使用体验。
+
+完整说明见 [docs/release-notes/v2.1.1.md](docs/release-notes/v2.1.1.md)。
+
 ## 2.1.0 — 2026-12-19
 
 完整说明见 [docs/release-notes/v2.1.0.md](docs/release-notes/v2.1.0.md)。
