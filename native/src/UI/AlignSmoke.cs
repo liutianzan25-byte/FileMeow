@@ -70,7 +70,11 @@ namespace FileMeow.Native
             try
             {
                 Application.DoEvents(); Thread.Sleep(180); Application.DoEvents();
-                Rectangle physical = form.Bounds;
+                // The native WS_THICKFRAME rim belongs to the top-level window and
+                // sits outside the client. Capture the client itself so these
+                // reference shots keep comparing the original 1466x859 content.
+                Point clientScreen = form.PointToScreen(Point.Empty);
+                Rectangle physical = new Rectangle(clientScreen.X, clientScreen.Y, form.ClientSize.Width, form.ClientSize.Height);
                 int pw = Math.Max(1, physical.Width), ph = Math.Max(1, physical.Height);
                 using (Bitmap full = new Bitmap(pw, ph))
                 {
@@ -151,13 +155,17 @@ namespace FileMeow.Native
                 Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
                 form = new MainForm(new string[0]);
                 // Match the 1466x859 logical (2932x1718 at 200% DPI) Electron
-                // reference window used for artifacts/orig-md-*.png.
+                // content area used for artifacts/orig-md-*.png. The native
+                // resize rim adds an outer frame; it must not shrink that content.
                 form.StartPosition = FormStartPosition.Manual;
                 form.Location = new Point(0, 0);
                 form.Size = UiDpi.P(new Size(1466, 859));
-                form.Show(); Pump(650);
+                form.Show(); Pump(250);
+                // Non-client metrics are native to the created HWND. Apply the
+                // content target after Show so the outer frame adds to it.
+                form.ClientSize = UiDpi.P(new Size(1466, 859)); Pump(450);
                 form.TopMost = true; form.Activate(); Pump(250);
-                L("window physical=" + form.Bounds + "; logical=" + LogicalRectangle(form.Bounds) + "; scale=" + UiDpi.Scale);
+                L("window physical=" + form.Bounds + "; clientLogical=" + LogicalRectangle(form.ClientRectangle) + "; scale=" + UiDpi.Scale);
 
                 string samples = Path.Combine(repoRoot, "samples");
                 form.TestOpenFiles(new string[]
@@ -279,8 +287,9 @@ namespace FileMeow.Native
                 Check(fw.MatchCount == 10 && fw.CurrentMatch == 1 && fw.TestSelectedText == "表格", "find lists every match and selects the first one", "count=" + fw.MatchCount + "; index=" + fw.CurrentMatch + "; selected=" + fw.TestSelectedText);
                 Rectangle logicalFind = fw.Bounds;
                 Point contentOrigin = tv.PointToScreen(Point.Empty);
-                int findScreenX = UiDpi.Lp(contentOrigin.X - form.Location.X) + logicalFind.X;
-                int findScreenY = UiDpi.Lp(contentOrigin.Y - form.Location.Y) + logicalFind.Y;
+                Point clientOrigin = form.PointToScreen(Point.Empty);
+                int findScreenX = UiDpi.Lp(contentOrigin.X - clientOrigin.X) + logicalFind.X;
+                int findScreenY = UiDpi.Lp(contentOrigin.Y - clientOrigin.Y) + logicalFind.Y;
                 Check(logicalFind.Width == 402 && logicalFind.Height == 70 && Math.Abs(findScreenX - 1046) <= 1 && findScreenY == 85,
                     "find widget occupies the original 402x70 box at the source pane's top-right", "logical=" + logicalFind + "; screenOrigin=" + findScreenX + "," + findScreenY);
 

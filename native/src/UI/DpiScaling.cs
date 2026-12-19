@@ -86,11 +86,6 @@ namespace FileMeow.Native
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == 0x84) // WM_NCHITTEST: show resize cursors on the custom chrome's rim.
-            {
-                int hit = NativeMethods.ResizeHitFromCursor(this);
-                if (hit != 0) { m.Result = (IntPtr)hit; return; }
-            }
             switch (m.Msg)
             {
                 case 0x0200: // WM_MOUSEMOVE
@@ -134,11 +129,6 @@ namespace FileMeow.Native
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == 0x84) // WM_NCHITTEST: show resize cursors on the custom chrome's rim.
-            {
-                int hit = NativeMethods.ResizeHitFromCursor(this);
-                if (hit != 0) { m.Result = (IntPtr)hit; return; }
-            }
             switch (m.Msg)
             {
                 case 0x0200: case 0x0201: case 0x0202: case 0x0203: case 0x0204:
@@ -170,11 +160,6 @@ namespace FileMeow.Native
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == 0x84) // WM_NCHITTEST: show resize cursors on the custom chrome's rim.
-            {
-                int hit = NativeMethods.ResizeHitFromCursor(this);
-                if (hit != 0) { m.Result = (IntPtr)hit; return; }
-            }
             switch (m.Msg)
             {
                 case 0x0200: case 0x0201: case 0x0202: case 0x0203: case 0x0204:
@@ -204,14 +189,5 @@ namespace FileMeow.Native
         public new Point PointToClient(Point p) { return UiDpi.Lp(base.PointToClient(p)); }
         public new Point PointToScreen(Point p) { return base.PointToScreen(UiDpi.P(p)); }
 
-        protected override void WndProc(ref Message m)
-        {
-            if (m.Msg == 0x84)
-            {
-                int hit = NativeMethods.ResizeHitFromCursor(this);
-                if (hit != 0) { m.Result = (IntPtr)hit; return; }
-            }
-            base.WndProc(ref m);
-        }
     }
 }

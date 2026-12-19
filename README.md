@@ -58,7 +58,9 @@ FileMeow 是一个**轻量化文件工作台**（Lightweight File Workspace）�
   A4 打印排版；Excel / PowerPoint 打开各自原版的页内打印对话框（分页缩略图、页面范围、
   纸张/方向/缩放等），确认后把它生成的分页文档交给同一个 WebView2 打印预览。
 - 收藏夹、最近打开与标签会话恢复；保留范围在 设置 → 历史记录与恢复 中调整。
-- 窗口四边与四角可拖拽调整宽高；左侧栏分隔线、Markdown 预览/源码分隔线可拖动，
+- 窗口四边与四角可拖拽调整宽高（由原生窗口边框处理，内嵌的 WebView2、Scintilla、PDFium
+  不会挡住右侧等边缘的缩放光标），最窄可缩至约半屏再窄 50 个逻辑像素；左侧栏分隔线、
+  Markdown 预览/源码分隔线可拖动，
   双击恢复默认宽度，并在下次启动时恢复上次的宽窄设置。
 - 资源管理器默认关闭，`Ctrl+B` / `Ctrl+Shift+E` 按需打开；支持全文搜索和工作区。
 - 深色 / 浅色主题 `Ctrl+Shift+L`，主题会同步到 WebView Office 页面。
@@ -200,8 +202,8 @@ $env:FILEMEOW_HOME = (Join-Path (Get-Location) 'artifacts\office-home')
 dist\FileMeow\FileMeow.exe --office-test artifacts\office-shots .
 ```
 
-- `--ui-test`：51 项原生 UI 回归（Markdown、源码、PDF 顶栏缩放/翻页/高亮查找、状态栏
-  文件大小、窗口与分栏宽度、设置、搜索、保存、会话恢复、Markdown/PDF 打印输出、
+- `--ui-test`：57 项原生 UI 回归（Markdown、源码、PDF 顶栏缩放/翻页/高亮查找、状态栏
+  文件大小、窗口四边/四角及内嵌表面边缘命中、窗口与分栏宽度、设置、搜索、保存、会话恢复、Markdown/PDF 打印输出、
   隐藏 Markdown 预览挂起与恢复等；
   Office 三件套由独立的 `--office-test` 全程在 WebView2 中验证）。
 - `--office-test`：33 项标签内 WebView2 端到端检查（Excel 真实改单元格并保存写回、

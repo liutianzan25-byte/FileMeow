@@ -213,12 +213,13 @@ Markdown 的预览 DOM 由原版 renderer 在 WebView2 内部布局，栅格化�
 | 命令 | 检查数 | 内容 |
 | --- | --- | --- |
 | `FileMeow.exe --self-test <report> <repoRoot>` | 52 | 配置、历史/会话与分栏宽度、编码、JSON、分类、Markdown、CSV、Office 提取器 |
-| `FileMeow.exe --ui-test <outDir> <repoRoot>` | 51 | 原生 UI 回归；现代字体、设置、搜索、保存、会话恢复、PDF 顶栏缩放/翻页/Ctrl+H 查找、状态栏文件大小、侧栏与 Markdown 分栏拖动、打印输出、隐藏预览挂起/恢复（Office 三件套由 `--office-test` 全程验证） |
+| `FileMeow.exe --ui-test <outDir> <repoRoot>` | 57 | 原生 UI 回归；现代字体、设置、搜索、保存、会话恢复、PDF 顶栏缩放/翻页/Ctrl+H 查找、状态栏文件大小、原生窗口四边/四角与 Markdown/Scintilla/PDF 表面的边缘命中、半屏减 50 逻辑像素的最小宽度、侧栏与 Markdown 分栏拖动、打印输出、隐藏预览挂起/恢复（Office 三件套由 `--office-test` 全程验证） |
 | `FileMeow.exe --align-test <outDir> <repoRoot>` | 19 | 自建 Markdown 对齐文档的截图、DOM 尺寸、表格无裁切、预览中 Ctrl+H 转发、浮窗、行号栏与原版分屏比例校验 |
 | `FileMeow.exe --office-test <outDir> <repoRoot>` | 33 | 标签内 WebView2 完整编辑：Excel 改单元格并保存、PowerPoint 改标题/加页/媒体/保存成 4 页 PPTX、Word 改字并保存、页内保存、主题、无原生渲染切换、Office 打印输出 |
 
-`--align-test` 使用与 Electron 1.1.2 原版相同大小的 1466×859 逻辑窗口（本机 200% DPI
-输出 2932×1718 原始截图），按同一脚本步骤打开 `samples/渲染对齐检查.md` 并输出
+`--align-test` 使用与 Electron 1.1.2 原版相同大小的 1466×859 逻辑客户区（本机 200% DPI
+输出 2932×1718 原始截图；原生窗口缩放边框位于客户区之外），按同一脚本步骤打开
+`samples/渲染对齐检查.md` 并输出
 `native-md-01-top`、`native-md-02-table`、`native-md-03-wide-table`、
 `native-md-04-source`、`native-md-05-find-replace`、`native-md-06-light`、
 `native-md-07-split`（均有 `-full.png` 物理像素版）以及 `alignment-results.json`。

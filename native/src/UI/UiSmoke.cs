@@ -73,6 +73,28 @@ namespace FileMeow.Native
         [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
         [DllImport("user32.dll")] private static extern uint GetDpiForSystem();
 
+        private static int HitTestWindowAt(Point screenPoint, out IntPtr target)
+        {
+            // Ask the same OS routing that chooses the mouse target: the outermost
+            // visible HWND at the point must be the form itself, then its real
+            // WM_NCHITTEST must return the native resize code.
+            target = NativeMethods.WindowFromPoint(screenPoint);
+            long lp = ((long)(ushort)(short)screenPoint.Y << 16) | (ushort)(short)screenPoint.X;
+            return NativeMethods.SendMessage(target, 0x84, IntPtr.Zero, new IntPtr(unchecked((int)lp))).ToInt32();
+        }
+
+        private static string DescribeHit(Point screenPoint)
+        {
+            IntPtr target; int hit = HitTestWindowAt(screenPoint, out target);
+            return screenPoint + " -> hwnd=" + target + " hit=" + hit + (target == form.Handle ? " (form)" : " (child)");
+        }
+
+        private static bool IsResizeHitOnForm(Point screenPoint, int expectedHit)
+        {
+            IntPtr target; int hit = HitTestWindowAt(screenPoint, out target);
+            return target == form.Handle && hit == expectedHit;
+        }
+
         private static void Shot(string name)
         {
             try
@@ -121,17 +143,57 @@ namespace FileMeow.Native
                 Shot("01-welcome");
                 Check(form.TestTabCount == 0, "first run shows welcome (no tabs restored)", "tabs=" + form.TestTabCount);
                 Check(!string.IsNullOrEmpty(form.TestOfficeWebRoot), "in-tab WebView2 Office assets are packaged", form.TestOfficeWebRoot ?? "missing");
-                Check(NativeMethods.ResizeHitAt(new Size(1000, 800), new Point(1, 400), 10) == NativeMethods.HTLEFT
-                    && NativeMethods.ResizeHitAt(new Size(1000, 800), new Point(998, 400), 10) == NativeMethods.HTRIGHT
-                    && NativeMethods.ResizeHitAt(new Size(1000, 800), new Point(998, 798), 10) == NativeMethods.HTBOTTOMRIGHT
-                    && NativeMethods.ResizeHitAt(new Size(1000, 800), new Point(500, 400), 10) == 0,
-                    "window resize hit-test covers left/right edges, corners, not content", "");
+                long frameStyle = NativeMethods.GetWindowLongPtr(form.Handle, NativeMethods.GWL_STYLE).ToInt64();
+                Check((frameStyle & NativeMethods.WS_THICKFRAME) != 0,
+                    "main window has the native WS_THICKFRAME resize style",
+                    "style=0x" + frameStyle.ToString("X"));
+
+                // Verify the OS-visible hit targets, not just the arithmetic helper.
+                // The old build had the right coordinates in its hit-test rule but
+                // its native children were the windows under the pointer.
+                int midX = form.Left + form.Width / 2, midY = form.Top + form.Height / 2;
+                Point[] rims = new Point[] {
+                    new Point(form.Left + 2, midY), new Point(form.Right - 2, midY),
+                    new Point(midX, form.Top + 2), new Point(midX, form.Bottom - 2),
+                    new Point(form.Left + 2, form.Top + 2), new Point(form.Right - 2, form.Top + 2),
+                    new Point(form.Left + 2, form.Bottom - 2), new Point(form.Right - 2, form.Bottom - 2)
+                };
+                int[] rimHits = new int[] {
+                    NativeMethods.HTLEFT, NativeMethods.HTRIGHT, NativeMethods.HTTOP, NativeMethods.HTBOTTOM,
+                    NativeMethods.HTTOPLEFT, NativeMethods.HTTOPRIGHT, NativeMethods.HTBOTTOMLEFT, NativeMethods.HTBOTTOMRIGHT
+                };
+                string[] rimNames = new string[] { "left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right" };
+                bool rimRoutingOk = true; StringBuilder rimTrace = new StringBuilder();
+                for (int i = 0; i < rims.Length; i++)
+                {
+                    bool ok = IsResizeHitOnForm(rims[i], rimHits[i]); rimRoutingOk &= ok;
+                    rimTrace.Append(rimNames[i] + ":" + (ok ? "OK" : "BAD") + " " + DescribeHit(rims[i]) + "; ");
+                }
+                Check(rimRoutingOk, "real Windows hit-test hits the form with resize codes on all four edges and four corners", rimTrace.ToString());
+                L("RESIZE_RIM " + rimTrace);
+
+                Rectangle originalBounds = form.Bounds;
+                int narrowWidth = form.MinimumSize.Width;
+                Check(Math.Abs(UiDpi.Lp(narrowWidth) - 750) <= 1,
+                    "narrowest window is about half a 1600-pixel desktop minus 50 logical pixels",
+                    "minimumLogicalWidth=" + UiDpi.Lp(narrowWidth));
+                form.Size = new Size(narrowWidth, originalBounds.Height); Pump(450);
+                bool narrowedOk = form.Width == narrowWidth && form.Width < originalBounds.Width
+                    && IsResizeHitOnForm(new Point(form.Right - 2, form.Top + form.Height / 2), NativeMethods.HTRIGHT);
+                Check(narrowedOk, "window accepts its minimum width and the resized right border stays hit-testable",
+                    "width=" + originalBounds.Width + "->" + form.Width + "; target=" + narrowWidth + "; " + DescribeHit(new Point(form.Right - 2, form.Top + form.Height / 2)));
+                Shot("01b-window-narrowed");
+                form.Size = originalBounds.Size; Pump(450);
 
                 string samples = Path.Combine(repoRoot, "samples");
                 form.TestOpenFiles(new string[] { Path.Combine(samples, "欢迎使用.md") });
                 WaitFor(delegate { return form.TestActiveText != null && form.TestActiveText.Preview != null && form.TestActiveText.Preview.IsRenderReady; }, 15000);
                 Pump(450);
                 Check(form.TestActiveTitle == "欢迎使用.md" && form.TestActiveMode == "preview", "markdown opens in native preview", form.TestActiveTitle + " / " + form.TestActiveMode);
+                Point previewRight = new Point(form.Right - 2, form.Top + form.Height / 2);
+                L("RESIZE_PROBE markdown-preview " + DescribeHit(previewRight));
+                Check(IsResizeHitOnForm(previewRight, NativeMethods.HTRIGHT),
+                    "right window border is routed to the form over the Markdown WebView2 surface", DescribeHit(previewRight));
                 Shot("02-markdown-preview");
                 Check(form.TestActiveText != null && form.TestActiveText.Preview.IsRenderReady && form.TestActiveText.Preview.LastTableCount >= 1,
                     "Markdown preview uses the original web renderer and lays out tables",
@@ -191,6 +253,10 @@ namespace FileMeow.Native
                 TextDocumentView hiddenMarkdown = form.TestActiveText;
                 form.TestOpenFiles(new string[] { Path.Combine(samples, "统计.py") }); Pump(350);
                 Check(form.TestActiveTitle == "统计.py" && form.TestActiveText != null, "python file opens in Scintilla editor", form.TestActiveTitle);
+                Point editorRight = new Point(form.Right - 2, form.Top + form.Height / 2);
+                L("RESIZE_PROBE scintilla " + DescribeHit(editorRight));
+                Check(IsResizeHitOnForm(editorRight, NativeMethods.HTRIGHT),
+                    "right window border is routed to the form over the Scintilla editor", DescribeHit(editorRight));
                 WaitFor(delegate { return hiddenMarkdown != null && hiddenMarkdown.Preview.TestIsSuspended; }, 3000);
                 Check(hiddenMarkdown != null && hiddenMarkdown.Preview.TestIsSuspended,
                     "switching away from a Markdown tab suspends its preview WebView2",
@@ -209,6 +275,10 @@ namespace FileMeow.Native
                     if (n == "文档.pdf")
                     {
                         PdfDocumentView pdf = form.TestActivePdf;
+                        Point pdfRight = new Point(form.Right - 2, form.Top + form.Height / 2);
+                        L("RESIZE_PROBE pdfium " + DescribeHit(pdfRight));
+                        Check(IsResizeHitOnForm(pdfRight, NativeMethods.HTRIGHT),
+                            "right window border is routed to the form over the PDF renderer", DescribeHit(pdfRight));
                         Check(pdf != null && !pdf.StockToolbarVisible, "PDF hides the stock icon toolbar", pdf == null ? "no PDF view" : "toolbar=" + pdf.StockToolbarVisible);
                         Check(form.TestPdfHeaderActive && form.TestPdfPageLabel == "1/3", "PDF header replaces Preview with + / - / current/total page", "label=" + form.TestPdfPageLabel);
                         string fileSize = UiDraw.FormatBytes(new FileInfo(p).Length);

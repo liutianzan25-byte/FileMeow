@@ -81,6 +81,20 @@ namespace FileMeow.Native
             watchTimer.Tick += WatchTimerTick;
         }
 
+        // A real WS_THICKFRAME border is owned by the top-level window. Its
+        // non-client rim stays outside the child HWNDs (Scintilla, PDFium,
+        // WebView2), so Windows itself supplies the resize cursors and drag
+        // loop instead of a child control swallowing the pointer at the rim.
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.Style |= NativeMethods.WS_THICKFRAME;
+                return cp;
+            }
+        }
+
         private void BuildForm()
         {
             Text = "FileMeow";
@@ -90,7 +104,10 @@ namespace FileMeow.Native
             int initialW = Math.Min(1380, Math.Max(760, UiDpi.Lp(wa.Width) - 16));
             int initialH = Math.Min(880, Math.Max(480, UiDpi.Lp(wa.Height) - 16));
             Size = UiDpi.P(new Size(initialW, initialH));
-            MinimumSize = UiDpi.P(new Size(Math.Min(900, initialW), Math.Min(560, initialH)));
+            // Keep the narrowest window just under half of a 1600-logical-pixel
+            // desktop (750 logical, ~1500 physical at 200% DPI), so long pages
+            // still leave room for a useful side-by-side window.
+            MinimumSize = UiDpi.P(new Size(Math.Min(750, initialW), Math.Min(560, initialH)));
             Padding = new Padding(0);
             BackColor = Palette.Current.Bg;
             Font = UiFonts.Body;
@@ -227,24 +244,6 @@ namespace FileMeow.Native
             if (contentHost == null) return;
             Rectangle r = contentHost.ClientRectangle;
             foreach (Control c in contentHost.Controls) if (c.Visible) c.Bounds = UiDpi.P(r);
-        }
-
-        protected override void WndProc(ref Message m)
-        {
-            if (m.Msg == 0x84 && WindowState == FormWindowState.Normal) // WM_NCHITTEST
-            {
-                long lp = m.LParam.ToInt64();
-                int sx = (short)(lp & 0xFFFF), sy = (short)((lp >> 16) & 0xFFFF);
-                Point pt = PointToClient(new Point(sx, sy));
-                int edge = UiDpi.Px(6);
-                bool left = pt.X < edge, right = pt.X >= ClientSize.Width - edge, top = pt.Y < edge, bottom = pt.Y >= ClientSize.Height - edge;
-                if (left || right || top || bottom)
-                {
-                    int hit = top ? (left ? 13 : (right ? 14 : 12)) : bottom ? (left ? 16 : (right ? 17 : 15)) : (left ? 10 : 11);
-                    m.Result = (IntPtr)hit; return;
-                }
-            }
-            base.WndProc(ref m);
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -413,21 +412,6 @@ namespace FileMeow.Native
         public bool PreFilterMessage(ref Message m)
         {
             if (!initialized || IsDisposed) return false;
-            // The borderless shell has no padding. Controls such as Scintilla,
-            // PDFium and WebView2 cover the outer pixels, so their WM_NCHITTEST
-            // never reaches the form. Catch the mouse-down here (all of them
-            // deliver posted mouse messages through this thread's message loop)
-            // and hand it to Windows' native non-client resize loop.
-            if (m.Msg == 0x0201 && !paletteOpen)
-            {
-                int resizeHit = NativeMethods.ResizeHitFromCursor(this);
-                if (resizeHit != 0)
-                {
-                    NativeMethods.ReleaseCapture();
-                    NativeMethods.SendMessage(Handle, NativeMethods.WM_NCLBUTTONDOWN, (IntPtr)resizeHit, IntPtr.Zero);
-                    return true;
-                }
-            }
             // A palette is a modal-feeling overlay. Esc must close it no matter
             // which child currently owns focus, and a click on the underlying
             // native UI should dismiss it instead of leaving it stuck on screen.
