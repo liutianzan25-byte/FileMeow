@@ -195,6 +195,18 @@ namespace FileMeow.Native
 
         private void OnTabCloseRequested(TabItem tab) { CloseTab(tab); }
 
+        private void OnTabsReordered(List<TabItem> order)
+        {
+            if (order == null || order.Count != tabs.Count) return;
+            HashSet<TabItem> known = new HashSet<TabItem>(tabs);
+            foreach (TabItem tab in order) if (!known.Contains(tab)) return;
+            tabs.Clear();
+            tabs.AddRange(order);
+            SaveSessionState();
+            RefreshChrome();
+            ShowStatusNote("已调整标签顺序");
+        }
+
         private void CloseActiveTab() { if (active != null) CloseTab(active); }
 
         private void CloseTab(TabItem tab)

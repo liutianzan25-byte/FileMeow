@@ -430,6 +430,14 @@ namespace FileMeow.Native
                 core.Settings.IsStatusBarEnabled = false;
                 core.Settings.AreBrowserAcceleratorKeysEnabled = true;
                 core.Settings.AreDefaultContextMenusEnabled = true;
+                // The Word renderer draws its own complete context menu (the
+                // one brought over from the Electron app).  WebView2 would
+                // also open Chromium's generic edit menu on top of it on every
+                // right-click.  Keep the in-page menu and dismiss only the
+                // browser menu at the host boundary; the renderer's DOM
+                // contextmenu handler and spell-check flow are left intact.
+                if (engineKind == "word")
+                    core.ContextMenuRequested += delegate(object s, CoreWebView2ContextMenuRequestedEventArgs e) { e.Handled = true; };
                 core.ProcessFailed += OnProcessFailed;
                 core.WebMessageReceived += OnWebMessageReceived;
                 core.NavigationCompleted += OnNavigationCompleted;

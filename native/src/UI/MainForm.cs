@@ -141,6 +141,7 @@ namespace FileMeow.Native
             tabStrip = new TabStrip(); tabStrip.TabSelected += OnTabSelected; tabStrip.TabCloseRequested += OnTabCloseRequested;
             tabStrip.ModeClicked += OnModeClicked; tabStrip.FavoriteClicked += ToggleFavoriteActive;
             tabStrip.PrintClicked += PrintActive;
+            tabStrip.TabsReordered += OnTabsReordered;
             tabStrip.ContextRequested += OnTabContextRequested; surface.Controls.Add(tabStrip);
             contentHost = new DoubleBufferedPanel(); contentHost.BackColor = p.Bg; contentHost.Resize += delegate { FitContentViews(); }; surface.Controls.Add(contentHost);
             statusBar = new StatusBar(); surface.Controls.Add(statusBar);

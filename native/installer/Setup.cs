@@ -365,7 +365,16 @@ namespace FileMeow.Installer
                         using (RegistryKey key = classes.CreateSubKey("." + ext + @"\OpenWithProgids"))
                             key.SetValue(ProgId, new byte[0], RegistryValueKind.None);
                         TypeFamily family = FamilyOf(ext);
-                        if (family == null || IsRunExtension(ext)) continue;
+                        if (family == null) continue;
+                        if (IsRunExtension(ext))
+                        {
+                            // An upgrade must also repair the defaults left
+                            // behind by early FileMeow builds: they registered
+                            // scripts as documents, so double-clicking a .bat
+                            // opened the editor instead of running it.
+                            ReleaseRunExtension(ext, target);
+                            continue;
+                        }
                         try
                         {
                             using (RegistryKey extKey = classes.CreateSubKey("." + ext))
@@ -408,6 +417,117 @@ namespace FileMeow.Installer
                     un.SetValue("EstimatedSize", (int)(bytes / 1024), RegistryValueKind.DWord);
                 }
                 try { SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); } catch { }
+            }
+        }
+
+        private static bool IsFileMeowProgId(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return false;
+            return string.Equals(value, ProgId, StringComparison.OrdinalIgnoreCase)
+                || value.StartsWith("FileMeow.", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Gives an executable script extension back to Windows. Older versions
+        /// registered it as a FileMeow document (HKCU Classes default, icon and
+        /// sometimes the protected Explorer UserChoice). Remove only values
+        /// that point at FileMeow; the explicit "Open with" registrations are
+        /// deliberately kept so the script can still be edited in FileMeow.
+        /// </summary>
+        private static void ReleaseRunExtension(string ext, string target)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Classes\." + ext, true))
+                {
+                    if (key != null && IsFileMeowProgId(Convert.ToString(key.GetValue(""))))
+                        key.DeleteValue("", false);
+                }
+            }
+            catch (Exception ex) { Program.Log("script default cleanup failed " + ext + ": " + ex.Message); }
+
+            try
+            {
+                string iconPath = @"Software\Classes\." + ext + @"\DefaultIcon";
+                string currentIcon = null;
+                using (RegistryKey icon = Registry.CurrentUser.OpenSubKey(iconPath))
+                    if (icon != null) currentIcon = Convert.ToString(icon.GetValue(""));
+                if (!string.IsNullOrEmpty(currentIcon) && currentIcon.StartsWith(target, StringComparison.OrdinalIgnoreCase))
+                {
+                    Registry.CurrentUser.DeleteSubKeyTree(iconPath, false);
+                    Program.Log("removed FileMeow script icon for " + ext);
+                }
+            }
+            catch (Exception ex) { Program.Log("script icon cleanup failed " + ext + ": " + ex.Message); }
+
+            // Windows 10/11 stores the chosen handler in UserChoice (named
+            // value "ProgId"); newer builds also mirror it in UserChoiceLatest
+            // (subkey "ProgId" named value "ProgId"). Neither is the user's
+            // real preference while it still points at FileMeow.
+            foreach (string choiceName in new string[] { "UserChoice", "UserChoiceLatest" })
+            {
+                try
+                {
+                    string keyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\." + ext + @"\" + choiceName;
+                    bool ours = false;
+                    using (RegistryKey choice = Registry.CurrentUser.OpenSubKey(keyPath))
+                    {
+                        if (choice == null) continue;
+                        string chosen = Convert.ToString(choice.GetValue("ProgId"));
+                        if (string.IsNullOrEmpty(chosen))
+                        {
+                            using (RegistryKey chosenKey = choice.OpenSubKey("ProgId"))
+                                if (chosenKey != null) chosen = Convert.ToString(chosenKey.GetValue("ProgId"));
+                        }
+                        ours = IsFileMeowProgId(chosen);
+                    }
+                    if (!ours) continue;
+                    Registry.CurrentUser.DeleteSubKeyTree(keyPath, false);
+                    Program.Log("removed FileMeow " + choiceName + " for ." + ext);
+                }
+                catch (Exception ex) { Program.Log("script " + choiceName + " cleanup failed " + ext + ": " + ex.Message); }
+            }
+
+            RestoreRunExtensionIcons(ext, target);
+        }
+
+        /// <summary>Old installs repainted the real script handler's per-user
+        /// icon (for example VSCode.ps1) with a FileMeow icon. Put back the
+        /// original value saved in IconBackup now that the handler is restored.</summary>
+        private static void RestoreRunExtensionIcons(string ext, string target)
+        {
+            HashSet<string> progIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Classes\." + ext + @"\OpenWithProgids"))
+                    if (key != null) foreach (string name in key.GetValueNames()) progIds.Add(name);
+                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"Software\Classes\." + ext + @"\OpenWithProgids"))
+                    if (key != null) foreach (string name in key.GetValueNames()) progIds.Add(name);
+                using (RegistryKey key = Registry.ClassesRoot.OpenSubKey("." + ext))
+                    if (key != null) { string p = Convert.ToString(key.GetValue("")); if (!string.IsNullOrEmpty(p)) progIds.Add(p); }
+                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"Software\Classes\." + ext))
+                    if (key != null) { string p = Convert.ToString(key.GetValue("")); if (!string.IsNullOrEmpty(p)) progIds.Add(p); }
+            }
+            catch { }
+            using (RegistryKey backup = Registry.CurrentUser.OpenSubKey(@"Software\FileMeow\IconBackup"))
+            {
+                if (backup == null) return;
+                foreach (string progId in progIds)
+                {
+                    if (string.IsNullOrEmpty(progId) || IsFileMeowProgId(progId)) continue;
+                    try
+                    {
+                        string original = Convert.ToString(backup.GetValue(progId));
+                        if (original == null || original.StartsWith(target, StringComparison.OrdinalIgnoreCase)) continue;
+                        using (RegistryKey icon = Registry.CurrentUser.CreateSubKey(@"Software\Classes\" + progId + @"\DefaultIcon"))
+                        {
+                            if (original.Length == 0) icon.DeleteValue("", false);
+                            else icon.SetValue("", original, RegistryValueKind.String);
+                        }
+                        Program.Log("restored script icon for " + progId);
+                    }
+                    catch { }
+                }
             }
         }
 

@@ -227,6 +227,7 @@ namespace FileMeow.Native
         public event Action<TabItem, Point> ContextRequested;
         public event Action<string> ModeClicked;
         public event Action FavoriteClicked;
+        public event Action<List<TabItem>> TabsReordered;
         public List<TabItem> Tabs = new List<TabItem>();
         public TabItem ActiveTab;
         public List<BarButton> ModeButtons = new List<BarButton>();
@@ -239,6 +240,25 @@ namespace FileMeow.Native
         private bool pdfEditingPage;
         private string hoverPart = "";
         private int scrollX = 0;
+        private TabItem shownActive;
+        private const int ScrollbarThumbH = 4;
+        private const int ScrollbarHitH = 7;
+        private const int ScrollbarMinThumbW = 32;
+        private const int TabDragThreshold = 5;
+        private Rectangle scrollTrackRect;
+        private Rectangle scrollThumbRect;
+        private bool scrollThumbDragging;
+        private int scrollThumbGrab;
+        private TabItem dragTab;
+        private bool draggingTab;
+        private List<TabItem> dragStartOrder;
+        private int dragStartScrollX;
+        private Point dragStart;
+        private Point dragPoint;
+        private int dragOffsetX;
+        private int dragWidth;
+        private int dragAutoDirection;
+        private readonly System.Windows.Forms.Timer dragAutoTimer = new System.Windows.Forms.Timer();
 
         private sealed class TabRect { public TabItem Tab; public Rectangle Bounds; public Rectangle Close; public Rectangle Hit; public bool Active; }
         private List<TabRect> layout = new List<TabRect>();
@@ -269,6 +289,8 @@ namespace FileMeow.Native
             pdfPageEditor.LostFocus += delegate { if (pdfEditingPage) CommitPdfPageEdit(false); };
             Controls.Add(pdfPageEditor);
             Palette.Changed += PaletteChanged;
+            dragAutoTimer.Interval = 35;
+            dragAutoTimer.Tick += delegate { DragAutoTick(); };
         }
         private void PaletteChanged(object sender, EventArgs e)
         {
@@ -279,6 +301,16 @@ namespace FileMeow.Native
         }
 
         public void Rebuild()
+        {
+            // Reveal an off-screen active tab when the selection changes, but
+            // not on every repaint/status refresh: otherwise scrolling the
+            // strip to inspect later files would immediately snap back.
+            bool reveal = !ReferenceEquals(shownActive, ActiveTab);
+            shownActive = ActiveTab;
+            RebuildCore(reveal);
+        }
+
+        private void RebuildCore(bool revealActive)
         {
             modeHits.Clear();
             printRect = new Rectangle(Width - 8 - 27, (Height - 27) / 2, 27, 27);
@@ -310,17 +342,19 @@ namespace FileMeow.Native
                     modeHits.Add(new KeyValuePair<BarButton, Rectangle>(modes[i], new Rectangle(x0, inner.Y, Math.Max(1, x1 - x0), inner.Height)));
                 }
             }
-            int maxX = Math.Max(0, Width - RightSectionW);
+            int maxX = ViewportWidth();
             BuildTabLayout();
-            // Keep the active tab reachable. The original flex strip scrolls
-            // horizontally; the native strip uses the mouse wheel and this
-            // automatic reveal instead of drawing over the fixed right section.
-            TabRect activeRect = null;
-            foreach (TabRect item in layout) if (item.Active) { activeRect = item; break; }
-            if (activeRect != null && maxX > 0)
+            // Keep the active tab reachable after a selection change (and after
+            // a resize). Wheel/scrollbar movement deliberately skips this path.
+            if (revealActive)
             {
-                if (activeRect.Bounds.X < 0) scrollX = Math.Max(0, scrollX + activeRect.Bounds.X);
-                else if (activeRect.Bounds.Right > maxX) scrollX += activeRect.Bounds.Right - maxX;
+                TabRect activeRect = null;
+                foreach (TabRect item in layout) if (item.Active) { activeRect = item; break; }
+                if (activeRect != null && maxX > 0)
+                {
+                    if (activeRect.Bounds.X < 0) scrollX = Math.Max(0, scrollX + activeRect.Bounds.X);
+                    else if (activeRect.Bounds.Right > maxX) scrollX += activeRect.Bounds.Right - maxX;
+                }
             }
             int maxScroll = Math.Max(0, TabContentWidth() - maxX);
             scrollX = Math.Max(0, Math.Min(maxScroll, scrollX));
@@ -353,8 +387,47 @@ namespace FileMeow.Native
                 r.Close = new Rectangle(x + w - 26, (Height - 18) / 2, 18, 18);
                 layout.Add(r); x += w;
             }
+            UpdateScrollbarMetrics();
         }
-        protected override void OnResize(EventArgs e) { base.OnResize(e); Rebuild(); }
+        private int ViewportWidth()
+        {
+            return Math.Max(0, Width - RightSectionW);
+        }
+        private void UpdateScrollbarMetrics()
+        {
+            int view = ViewportWidth();
+            int total = TabContentWidth();
+            if (view <= 0 || total <= view + 1)
+            {
+                scrollTrackRect = scrollThumbRect = Rectangle.Empty;
+                return;
+            }
+            int thumbW = Math.Max(ScrollbarMinThumbW, (int)Math.Round((double)view * view / total));
+            thumbW = Math.Min(view, thumbW);
+            int range = Math.Max(0, view - thumbW);
+            int maxScroll = Math.Max(1, total - view);
+            int thumbX = range == 0 ? 0 : (int)Math.Round((double)scrollX * range / maxScroll);
+            thumbX = Math.Max(0, Math.Min(range, thumbX));
+            scrollTrackRect = new Rectangle(0, Height - ScrollbarThumbH, view, ScrollbarThumbH);
+            scrollThumbRect = new Rectangle(thumbX, Height - ScrollbarThumbH, thumbW, ScrollbarThumbH);
+        }
+        private bool SetScrollX(int value)
+        {
+            int max = Math.Max(0, TabContentWidth() - ViewportWidth());
+            int next = Math.Max(0, Math.Min(max, value));
+            if (next == scrollX) return false;
+            scrollX = next;
+            BuildTabLayout();
+            Invalidate();
+            return true;
+        }
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            // A narrower window can hide the active tab; a wider one may remove
+            // the scrollbar altogether.
+            RebuildCore(true);
+        }
         private bool TextMode
         {
             get
@@ -374,8 +447,22 @@ namespace FileMeow.Native
             g.SetClip(new Rectangle(0, 0, tabsClipW, Height));
             foreach (TabRect r in layout)
             {
-                if (r.Bounds.Right < 0 || r.Bounds.X > tabsClipW) continue;
+                if (r.Bounds.Right < 0 || r.Bounds.X >= tabsClipW) continue;
                 TabItem t = r.Tab; bool h = hoverPart == "tab:" + t.Key; bool closeH = hoverPart == "close:" + t.Key;
+                if (draggingTab && ReferenceEquals(t, dragTab))
+                {
+                    // The dragged tab becomes the drop slot in its new place;
+                    // the lifted copy below follows the pointer.
+                    Rectangle slot = Rectangle.Inflate(r.Bounds, -4, -4);
+                    UiDraw.FillRound(g, slot, 5, p.IsLight ? p.BgElev : p.BgHover);
+                    using (Pen dash = new Pen(p.BorderStrong, 1f))
+                    using (GraphicsPath path = UiDraw.Round(new Rectangle(slot.X, slot.Y, Math.Max(1, slot.Width - 1), Math.Max(1, slot.Height - 1)), 5))
+                    {
+                        dash.DashStyle = DashStyle.Dash;
+                        g.DrawPath(dash, path);
+                    }
+                    continue;
+                }
                 if (r.Active) { using (SolidBrush sb = new SolidBrush(p.Bg)) g.FillRectangle(sb, r.Bounds); }
                 else if (h) { using (SolidBrush sb = new SolidBrush(p.BgHover)) g.FillRectangle(sb, r.Bounds); }
                 using (Pen sep = new Pen(r.Active ? p.Border : p.LineSoft))
@@ -398,7 +485,15 @@ namespace FileMeow.Native
                 }
                 Rectangle titleRect = new Rectangle(r.Bounds.X + 31, 0, Math.Max(1, r.Bounds.Width - 31 - 30), Height);
                 Color titleColor = r.Active ? p.Text : (h ? p.TextMuted : p.TextDim);
-                UiDraw.Text(g, t.DisplayTitle, t.IsDirty ? UiFonts.BodyItalic : UiFonts.Body, titleColor, titleRect, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                // GDI TextRenderer ignores Graphics.SetClip at the right-hand
+                // edge, so trim the title rectangle itself for a partly
+                // visible tab. Otherwise its text paints over Preview/PDF
+                // controls after the clip is reset.
+                if (titleRect.X < tabsClipW)
+                {
+                    if (titleRect.Right > tabsClipW) titleRect.Width = Math.Max(1, tabsClipW - titleRect.X);
+                    UiDraw.Text(g, t.DisplayTitle, t.IsDirty ? UiFonts.BodyItalic : UiFonts.Body, titleColor, titleRect, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                }
             }
             g.ResetClip();
 
@@ -454,10 +549,35 @@ namespace FileMeow.Native
                 FileIcons.Draw(g, "printer", !PrintEnabled ? p.TextFaint : (printHover ? p.Text : p.TextMuted), new Rectangle(printRect.X + 6, printRect.Y + 6, 15, 15));
             }
             g.ResetClip();
+            DrawScrollbar(g, p);
+            DrawTabGhost(g, p);
         }
         private int TabsClipWidth()
         {
-            return Math.Max(0, modeSegRect.X > 0 ? modeSegRect.X - 8 : Width);
+            return ViewportWidth();
+        }
+        private void DrawScrollbar(Graphics g, Palette p)
+        {
+            if (scrollThumbRect.IsEmpty) return;
+            using (SolidBrush track = new SolidBrush(p.IsLight ? p.BgRaised : p.BgInput))
+                g.FillRectangle(track, scrollTrackRect);
+            Color thumbColor = scrollThumbDragging ? p.Accent : (hoverPart == "scroll" ? p.TextMuted : p.BorderStrong);
+            UiDraw.FillRound(g, scrollThumbRect, ScrollbarThumbH / 2, thumbColor);
+        }
+        private void DrawTabGhost(Graphics g, Palette p)
+        {
+            if (!draggingTab || dragTab == null) return;
+            int gx = dragPoint.X - dragOffsetX;
+            int gy = dragPoint.Y - dragStart.Y;
+            Rectangle r = new Rectangle(gx, gy, dragWidth, Height);
+            UiDraw.FillRound(g, new Rectangle(gx + 1, gy + 2, dragWidth, Height), 6, p.Shadow);
+            UiDraw.FillRound(g, r, 6, p.IsLight ? p.BgOverlay : p.BgRaised);
+            UiDraw.StrokeRound(g, r, 6, p.Accent, 1.3f);
+            Color accent = FileVisual.ColorForPath(dragTab.Path ?? dragTab.Title);
+            FileIcons.Draw(g, FileVisual.IconForPath(dragTab.Path ?? dragTab.Title), accent, new Rectangle(r.X + 11, (Height - 14) / 2, 14, 14));
+            Rectangle titleRect = new Rectangle(r.X + 31, 0, Math.Max(1, r.Width - 31 - 26), Height);
+            UiDraw.Text(g, dragTab.DisplayTitle, dragTab.IsDirty ? UiFonts.BodyItalic : UiFonts.Body, p.Text, titleRect,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         }
         private void DrawPdfControls(Graphics g, Palette p)
         {
@@ -509,16 +629,173 @@ namespace FileMeow.Native
             if (printRect.Contains(pt)) return "print";
             return "";
         }
+        private bool OnScrollbar(Point pt)
+        {
+            return !scrollTrackRect.IsEmpty && pt.X >= 0 && pt.X < scrollTrackRect.Width
+                && pt.Y >= Height - ScrollbarHitH && pt.Y <= Height;
+        }
+        private void BeginScrollbarDrag(Point pt)
+        {
+            if (scrollThumbRect.IsEmpty) return;
+            if (pt.X >= scrollThumbRect.Left && pt.X < scrollThumbRect.Right) scrollThumbGrab = pt.X - scrollThumbRect.Left;
+            else
+            {
+                scrollThumbGrab = scrollThumbRect.Width / 2;
+                DragScrollThumbTo(pt.X);
+            }
+            scrollThumbDragging = true;
+            hoverPart = "scroll";
+            Cursor = Cursors.SizeWE;
+            Capture = true;
+            Invalidate();
+        }
+        private void DragScrollThumbTo(int mouseX)
+        {
+            int range = scrollTrackRect.Width - scrollThumbRect.Width;
+            if (range <= 0) return;
+            int thumbX = Math.Max(0, Math.Min(range, mouseX - scrollThumbGrab));
+            int max = Math.Max(0, TabContentWidth() - ViewportWidth());
+            int value = (int)Math.Round((double)thumbX * max / range);
+            SetScrollX(value);
+        }
+        private void BeginTabPress(TabItem tab, Point pt)
+        {
+            dragTab = tab;
+            draggingTab = false;
+            dragStartOrder = new List<TabItem>(Tabs);
+            dragStart = pt;
+            dragPoint = pt;
+            dragStartScrollX = scrollX;
+            dragAutoDirection = 0;
+            dragWidth = TabWidth(tab);
+            dragOffsetX = 0;
+            foreach (TabRect r in layout)
+            {
+                if (!ReferenceEquals(r.Tab, tab)) continue;
+                dragWidth = r.Bounds.Width;
+                dragOffsetX = Math.Max(0, Math.Min(dragWidth, pt.X - r.Bounds.X));
+                break;
+            }
+            Cursor = Cursors.Hand;
+            Capture = true;
+        }
+        private void UpdateTabDrag(Point pt)
+        {
+            dragPoint = pt;
+            int view = ViewportWidth();
+            if (pt.X <= 24) dragAutoDirection = scrollX > 0 ? -1 : 0;
+            else if (pt.X >= view - 24) dragAutoDirection = 1;
+            else dragAutoDirection = 0;
+            if (dragAutoDirection != 0 && !dragAutoTimer.Enabled) dragAutoTimer.Start();
+            else if (dragAutoDirection == 0) dragAutoTimer.Stop();
+            ReorderTabDragTo(pt.X);
+            Invalidate();
+        }
+        private void DragAutoTick()
+        {
+            if (!draggingTab || dragAutoDirection == 0) { dragAutoTimer.Stop(); return; }
+            int max = Math.Max(0, TabContentWidth() - ViewportWidth());
+            int next = Math.Max(0, Math.Min(max, scrollX + dragAutoDirection * 16));
+            if (next == scrollX) { dragAutoTimer.Stop(); return; }
+            scrollX = next;
+            BuildTabLayout();
+            ReorderTabDragTo(dragPoint.X);
+            Invalidate();
+        }
+        private void ReorderTabDragTo(int x)
+        {
+            if (dragTab == null) return;
+            int target = 0;
+            foreach (TabRect r in layout)
+            {
+                if (ReferenceEquals(r.Tab, dragTab)) continue;
+                if (x > r.Bounds.X + r.Bounds.Width / 2) target++;
+            }
+            int current = Tabs.IndexOf(dragTab);
+            if (current < 0 || current == target) return;
+            Tabs.RemoveAt(current);
+            Tabs.Insert(target, dragTab);
+            BuildTabLayout();
+        }
+        private void EndTabDrag(bool commit)
+        {
+            TabItem dragged = dragTab;
+            bool wasDragging = draggingTab;
+            List<TabItem> original = dragStartOrder;
+            bool orderChanged = false;
+            if (wasDragging && original != null && original.Count == Tabs.Count)
+            {
+                for (int i = 0; i < original.Count; i++)
+                    if (!ReferenceEquals(original[i], Tabs[i])) { orderChanged = true; break; }
+            }
+            dragTab = null;
+            draggingTab = false;
+            dragStartOrder = null;
+            dragAutoDirection = 0;
+            dragAutoTimer.Stop();
+            if (!commit && original != null)
+            {
+                Tabs = original;
+                scrollX = dragStartScrollX;
+            }
+            if (Capture) Capture = false;
+            dragWidth = 0;
+            dragOffsetX = 0;
+            hoverPart = "";
+            Cursor = Cursors.Default;
+            int max = Math.Max(0, TabContentWidth() - ViewportWidth());
+            scrollX = Math.Max(0, Math.Min(max, scrollX));
+            BuildTabLayout();
+            Invalidate();
+            if (commit && orderChanged && dragged != null && TabsReordered != null)
+                TabsReordered(new List<TabItem>(Tabs));
+        }
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (dragTab != null && !Capture) EndTabDrag(false);
+            if (scrollThumbDragging && !Capture)
+            {
+                scrollThumbDragging = false;
+                hoverPart = "";
+                Cursor = Cursors.Default;
+                Invalidate();
+            }
+        }
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            base.OnMouseMove(e); TabItem dummy; string h = Hit(e.Location, out dummy);
-            if (h != hoverPart) { hoverPart = h; Cursor = h == "" ? Cursors.Default : Cursors.Hand; Invalidate(); }
+            base.OnMouseMove(e);
+            if (scrollThumbDragging) { DragScrollThumbTo(e.X); return; }
+            if (dragTab != null)
+            {
+                dragPoint = e.Location;
+                if (!draggingTab && (Math.Abs(e.X - dragStart.X) >= TabDragThreshold || Math.Abs(e.Y - dragStart.Y) >= TabDragThreshold))
+                {
+                    draggingTab = true;
+                    dragAutoDirection = 0;
+                    Cursor = Cursors.SizeAll;
+                }
+                if (draggingTab) { UpdateTabDrag(e.Location); return; }
+            }
+            TabItem dummy;
+            string h = OnScrollbar(e.Location) ? "scroll" : Hit(e.Location, out dummy);
+            if (h != hoverPart)
+            {
+                hoverPart = h;
+                Cursor = h == "" ? Cursors.Default : (h == "scroll" ? Cursors.SizeWE : Cursors.Hand);
+                Invalidate();
+            }
         }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hoverPart = ""; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (!scrollThumbDragging && !draggingTab) hoverPart = ""; Invalidate(); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
             TabItem closeTab; string h = Hit(e.Location, out closeTab);
+            if (OnScrollbar(e.Location))
+            {
+                if (e.Button == MouseButtons.Left) BeginScrollbarDrag(e.Location);
+                return;
+            }
             if (e.Button == MouseButtons.Middle)
             {
                 if (e.X < TabsClipWidth()) foreach (TabRect r in layout) if (r.Hit.Contains(e.Location)) { if (TabCloseRequested != null) TabCloseRequested(r.Tab); return; }
@@ -537,15 +814,39 @@ namespace FileMeow.Native
             if (h == "print") { if (PrintEnabled && PrintClicked != null) PrintClicked(); return; }
             if (h.StartsWith("mode:")) { foreach (KeyValuePair<BarButton, Rectangle> m in modeHits) if ("mode:" + m.Key.Key == h) { if (m.Key.Enabled && ModeClicked != null) ModeClicked(m.Key.Key); return; } return; }
             if (closeTab != null) { if (TabCloseRequested != null) TabCloseRequested(closeTab); return; }
-            if (h.StartsWith("tab:")) { foreach (TabRect r in layout) if ("tab:" + r.Tab.Key == h) { if (TabSelected != null) TabSelected(r.Tab); return; } }
+            if (h.StartsWith("tab:"))
+            {
+                TabItem pressed = null;
+                foreach (TabRect r in layout) if ("tab:" + r.Tab.Key == h) { pressed = r.Tab; break; }
+                if (pressed == null) return;
+                // Selection refreshes the whole native chrome; arm the drag
+                // afterwards so that refresh cannot clear the gesture state.
+                if (TabSelected != null) TabSelected(pressed);
+                BeginTabPress(pressed, e.Location);
+            }
+        }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left) return;
+            if (scrollThumbDragging)
+            {
+                scrollThumbDragging = false;
+                if (Capture) Capture = false;
+                hoverPart = "";
+                Cursor = Cursors.Default;
+                Invalidate();
+                return;
+            }
+            if (dragTab != null) EndTabDrag(true);
         }
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
             if (layout.Count == 0) return;
-            int max = Math.Max(0, TabContentWidth() - Math.Max(0, Width - RightSectionW));
-            scrollX = Math.Max(0, Math.Min(max, scrollX - e.Delta / 2));
-            Rebuild(); Invalidate();
+            int delta = e.Delta / 2;
+            if (delta == 0 && e.Delta != 0) delta = Math.Sign(e.Delta);
+            SetScrollX(scrollX - delta);
         }
         public bool HasPdfControls { get { return PdfView != null; } }
         public string PdfPageLabel { get { return PdfView == null ? "" : PdfView.CurrentPage + "/" + PdfView.PageCount; } }
@@ -610,7 +911,16 @@ namespace FileMeow.Native
             pdfPageEditor.ForeColor = Palette.Current.Text;
             Invalidate();
         }
-        protected override void Dispose(bool disposing) { if (disposing) Palette.Changed -= PaletteChanged; base.Dispose(disposing); }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                dragAutoTimer.Stop();
+                dragAutoTimer.Dispose();
+                Palette.Changed -= PaletteChanged;
+            }
+            base.Dispose(disposing);
+        }
     }
 
     /// <summary>Original-style 25px statusbar; the full file path is the left-hand item.</summary>
