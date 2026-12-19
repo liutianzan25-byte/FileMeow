@@ -3,7 +3,7 @@ FileMeow 2.0.1 · Native 示例目录
 
 这里的文件用来体验原生版的各种查看器：
 
-  欢迎使用.md       Markdown 原生排版（预览 / 源码 / 分屏）
+  欢迎使用.md       Markdown 原版同源排版（预览 / 源码 / 分屏）
   渲染管线.js        JavaScript 代码高亮
   主题.ts            TypeScript
   统计.py            Python
@@ -11,16 +11,16 @@ FileMeow 2.0.1 · Native 示例目录
   页面.html          HTML 源码
   数据样本.json      JSON 高亮
   销售数据.csv       CSV 表格（可编辑并保存）
-  经营报表.xlsx      Excel 标签内 WebView2 完整编辑器（可切到原生只读）
-  产品说明.docx      Word 标签内 WebView2 完整编辑器（可切到原生只读）
-  产品演示.pptx      PowerPoint 标签内 WebView2 完整编辑器（可切到原生只读）
+  经营报表.xlsx      Excel 标签内 WebView2 桥接完整编辑器
+  产品说明.docx      Word 标签内 WebView2 桥接完整编辑器
+  产品演示.pptx      PowerPoint 标签内 WebView2 桥接完整编辑器
   文档.pdf           PDFium 原生分页渲染
   变更.diff          差异着色
   分析.ipynb         JSON 源码
   打包样本.zip       压缩包条目与文本预览
   运行.log           日志
 
-PDF、文本和代码都不经过浏览器；Word / Excel / PowerPoint 的
-WebView2 标签只在打开时启动（使用系统 WebView2，不捆绑 Chromium）。
+PDF、文本和代码都不经过浏览器；Markdown 预览使用原版同源渲染器。
+Word / Excel / PowerPoint 统一进入标签内 WebView2 桥接，不再提供原生只读渲染。
 
 提示：按 Ctrl+Shift+P 可以打开命令面板。

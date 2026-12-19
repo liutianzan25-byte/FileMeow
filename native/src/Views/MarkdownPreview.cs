@@ -1,450 +1,487 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Runtime.InteropServices;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using FileMeow.Core;
+using FileMeow.WebView2;
+using Microsoft.Web.WebView2.Core;
+using WebView2Control = Microsoft.Web.WebView2.WinForms.WebView2;
 
 namespace FileMeow.Native
 {
-    /// <summary>Native GDI+ Markdown reader built on RichTextBox. No HTML, no WebView, no browser process.</summary>
+    /// <summary>
+    /// Markdown preview backed by the original 1.1.2 web renderer.  It loads
+    /// public/markdown.html through the existing loopback asset server and sends
+    /// the editor text over the WebView2 message channel.  This intentionally
+    /// replaces the RichEdit approximation: the original marked/DOMPurify and
+    /// markdown.css now own paragraph metrics, tables and code highlighting, so
+    /// native and original screenshots share the same layout rules.
+    /// </summary>
     public sealed class MarkdownPreview : DpiUserControl
     {
-        [DllImport("user32.dll")]
-        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
-        private const int WM_SETREDRAW = 0x000B;
-        private sealed class LinkRange
-        {
-            public int Start, Length; public string Url;
-        }
-
-        private readonly RichTextBox box = new RichTextBox();
-        private readonly List<LinkRange> links = new List<LinkRange>();
-        private readonly Dictionary<string, Font> fontCache = new Dictionary<string, Font>();
-        private string markdown = "";
-        private AppSettings settings = new AppSettings();
+        private readonly WebView2Control web = new WebView2Control();
+        private readonly Label failure = new Label();
+        private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
         public TabItem Tab;
         public MainForm Host;
-        private int topCharBeforeRender;
-        private bool hasTopChar;
-        private bool rendering;
-        private int lastRenderedWidth = -1;
+        internal TextDocumentView Owner;
+        private CoreWebView2 core;
+        private CoreWebView2Controller controller;
+        private AppSettings settings = new AppSettings();
+        private string markdown = "";
+        private bool initRequested;
+        private bool ready;
+        private bool pendingRender;
+        private bool pendingKeepScroll;
+        private bool disposed;
+        private bool firstRenderDone;
+        private int renderedCount;
+        private double lastRenderMs;
+        private double lastScrollTop;
+        private double lastScrollHeight;
+        private double lastClientHeight;
+        private int lastTableCount;
+        private string lastError = "";
+        private string suspendTrace = "";
+        private System.Windows.Forms.Timer suspendTimer;
+        private bool suspendPending;
+        private int suspendChecks;
 
-        public MarkdownPreview()
+        internal bool IsRenderReady { get { return firstRenderDone && !disposed; } }
+        internal int RenderedCount { get { return renderedCount; } }
+        internal double LastRenderMs { get { return lastRenderMs; } }
+        internal double LastScrollTop { get { return lastScrollTop; } }
+        internal double LastScrollHeight { get { return lastScrollHeight; } }
+        internal double LastClientHeight { get { return lastClientHeight; } }
+        internal int LastTableCount { get { return lastTableCount; } }
+        internal string LastError { get { return lastError; } }
+
+        public MarkdownPreview() : this(null) { }
+        public MarkdownPreview(TextDocumentView owner)
         {
-            BackColor = Palette.Current.Bg;
-            box.Dock = DockStyle.Fill;
-            box.BorderStyle = BorderStyle.None;
-            box.ReadOnly = true;
-            box.DetectUrls = false;
-            box.WordWrap = true;
-            box.ScrollBars = RichTextBoxScrollBars.Vertical;
-            box.BackColor = Palette.Current.Bg;
-            box.ForeColor = Palette.Current.Text;
-            box.HideSelection = false;
-            box.ShortcutsEnabled = true;
-            box.Margin = new Padding(0);
-            box.TabStop = true;
-            box.MouseClick += BoxMouseClick;
-            box.MouseMove += BoxMouseMove;
-            box.VScroll += delegate { hasTopChar = false; };
-            // RichEdit discards character fonts if its handle is created before the control is
-            // parented/shown and then recreated. Re-render once the real handle exists.
-            box.HandleCreated += delegate { if (!rendering && markdown.Length > 0 && settings != null) Render(markdown, settings, false); };
-            Controls.Add(box);
-            Padding = new Padding(34, 24, 26, 26);
+            Owner = owner;
+            Palette p = Palette.Current;
+            BackColor = p.Bg;
+            web.Dock = DockStyle.Fill;
+            web.DefaultBackgroundColor = p.Bg;
+            web.Visible = true;
+            Controls.Add(web);
+            failure.Dock = DockStyle.Fill;
+            failure.BackColor = p.Bg;
+            failure.ForeColor = p.TextMuted;
+            failure.TextAlign = ContentAlignment.MiddleCenter;
+            failure.Font = UiFonts.Body;
+            failure.Visible = false;
+            Controls.Add(failure);
+            Palette.Changed += OnPaletteChanged;
+            HandleCreated += delegate { if (pendingRender || markdown.Length > 0) EnsureInitialize(); };
             VisibleChanged += delegate
             {
-                if (!Visible || markdown.Length == 0) return;
-                // Do not rebuild the RichEdit document merely because its tab became
-                // visible again. The old implementation re-rendered the entire file
-                // on every tab switch (~800 ms on a 13 KB Markdown at 200% DPI) and
-                // the append-caret could move the reading position. Only rebuild
-                // when the available width actually changed; otherwise keep the
-                // user's current scroll position.
-                if (box.ClientSize.Width != lastRenderedWidth) Render(markdown, settings, false);
-                else box.Invalidate();
+                if (Visible)
+                {
+                    if (pendingRender || markdown.Length > 0) EnsureInitialize();
+                    ResumeForVisible();
+                }
+                else SuspendForBackground();
             };
-            Palette.Changed += PaletteChanged;
         }
 
-        private void PaletteChanged(object sender, EventArgs e)
+        private void OnPaletteChanged(object sender, EventArgs e)
         {
-            box.BackColor = Palette.Current.Bg;
-            box.ForeColor = Palette.Current.Text;
             BackColor = Palette.Current.Bg;
-            Render(markdown, settings, false);
+            web.DefaultBackgroundColor = Palette.Current.Bg;
+            failure.BackColor = Palette.Current.Bg;
+            failure.ForeColor = Palette.Current.TextMuted;
+            if (ready) PostTheme();
         }
 
         public void SetContent(string md, AppSettings s, bool keepScroll)
         {
             markdown = md ?? "";
-            settings = s;
-            Render(markdown, s, keepScroll);
+            settings = s == null ? new AppSettings() : s.Clone();
+            pendingRender = true;
+            pendingKeepScroll = keepScroll;
+            if (ready) FlushPending();
+            else EnsureInitialize();
         }
 
         public void RefreshTheme()
         {
-            box.BackColor = Palette.Current.Bg;
-            box.ForeColor = Palette.Current.Text;
-            BackColor = Palette.Current.Bg;
-            Render(markdown, settings, false);
+            if (ready) PostTheme();
         }
 
-        private Font GetFont(float px, bool bold, bool italic, bool mono)
+        public void FocusContent()
         {
-            string key = (mono ? "m" : "s") + (bold ? "b" : "") + (italic ? "i" : "") + px.ToString("0.##");
-            Font f;
-            if (fontCache.TryGetValue(key, out f)) return f;
-            FontStyle style = FontStyle.Regular;
-            if (bold) style |= FontStyle.Bold;
-            if (italic) style |= FontStyle.Italic;
-            f = new Font(mono ? UiFonts.MonoFamily : UiFonts.Family, Math.Max(8f, px * 0.75f), style);
-            fontCache[key] = f;
-            return f;
+            if (ready && !disposed) { try { web.Focus(); } catch { } }
         }
 
-        private void Render(string md, AppSettings s, bool keepScroll)
+        private void EnsureInitialize()
         {
-            if (rendering) return;
-            rendering = true;
-            // RichEdit invalidates/re-lays out on every Style selection change. With
-            // a 200% DPI font a whole document can issue thousands of native edits,
-            // which made opening or switching to a Markdown tab visibly stall (and
-            // let the interim append caret scroll the view toward the end). Keep the
-            // control redraw-suppressed for the whole rebuild; rendering resumes once
-            // at the final scroll position.
-            IntPtr hwnd = box.Handle;
-            SendMessage(hwnd, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
-            try { RenderCore(md, s, keepScroll); }
-            finally
+            if (disposed || initRequested) return;
+            if (!IsHandleCreated)
             {
-                rendering = false;
-                SendMessage(hwnd, WM_SETREDRAW, new IntPtr(1), IntPtr.Zero);
-                if (!keepScroll)
+                // Creating the handle now is safe (the parent already owns the
+                // control); it guarantees the async init starts exactly once.
+                IntPtr ignored = Handle;
+                if (!IsHandleCreated) return;
+            }
+            initRequested = true;
+            try { BeginInvoke((Action)InitializeAsync); } catch { }
+        }
+
+        private async void InitializeAsync()
+        {
+            if (disposed) return;
+            try
+            {
+                string found = OfficeWebHost.FindRoot();
+                if (found == null) { ShowFailure("未找到 Markdown 渲染资源（office-module/public/markdown.html）。"); return; }
+                if (OfficeWebHost.RuntimeVersion().Length == 0)
                 {
-                    // Force the opening position to the first line after redraw is
-                    // enabled as well; ScrollToCaret alone can leave the interim
-                    // append position if the control was still being laid out.
+                    ShowFailure("Markdown 对齐渲染需要系统 Microsoft Edge WebView2 Runtime。\r\n请安装 WebView2 Runtime 后重新打开文件。");
+                    return;
+                }
+                string dataDir = Path.Combine(Path.GetDirectoryName(OfficeWebHost.ProfileDir), "markdown-webview");
+                CoreWebView2Environment env = null;
+                Exception lastError = null;
+                try
+                {
+                    Directory.CreateDirectory(dataDir);
+                    env = await CoreWebView2Environment.CreateAsync(null, dataDir);
+                }
+                catch (Exception ex) { lastError = ex; }
+                if (disposed) return;
+                if (env != null)
+                {
+                    try { await web.EnsureCoreWebView2Async(env); }
+                    catch (Exception ex) { lastError = ex; }
+                }
+                if (web.CoreWebView2 == null)
+                {
+                    string alt = dataDir + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
                     try
                     {
-                        box.Select(0, 0);
-                        box.ScrollToCaret();
-                        SendMessage(hwnd, 0x0115, new IntPtr(6), IntPtr.Zero); // WM_VSCROLL / SB_TOP
+                        Directory.CreateDirectory(alt);
+                        env = await CoreWebView2Environment.CreateAsync(null, alt);
+                        await web.EnsureCoreWebView2Async(env);
+                    }
+                    catch (Exception ex) { lastError = ex; }
+                }
+                if (disposed) return;
+                if (web.CoreWebView2 == null) throw lastError ?? new InvalidOperationException("CoreWebView2 初始化失败");
+                core = web.CoreWebView2;
+                try
+                {
+                    System.Reflection.FieldInfo ctlField = web.GetType().GetField("_coreWebView2Controller", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    controller = ctlField == null ? null : ctlField.GetValue(web) as CoreWebView2Controller;
+                    if (controller != null)
+                    {
+                        controller.RasterizationScale = (double)UiDpi.Scale;
+                        controller.AcceleratorKeyPressed += OnAcceleratorKeyPressed;
+                    }
+                }
+                catch { }
+                core.Settings.AreDevToolsEnabled = false;
+                core.Settings.IsStatusBarEnabled = false;
+                core.Settings.AreDefaultContextMenusEnabled = true;
+                // FileMeow owns Ctrl+F/H/R/P/O/V/S etc. Keep Edge's built-in
+                // find/print/history accelerators out of the preview so the
+                // native command routing is the single source of truth.
+                core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+                core.WebMessageReceived += OnWebMessageReceived;
+                core.NavigationCompleted += OnNavigationCompleted;
+                core.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs e)
+                {
+                    e.Handled = true;
+                    try { if (Host != null && !string.IsNullOrEmpty(e.Uri)) Host.OpenMarkdownLink(Tab, e.Uri); } catch { }
+                };
+                core.DownloadStarting += delegate(object s, CoreWebView2DownloadStartingEventArgs e) { e.Cancel = true; };
+                core.ProcessFailed += delegate { if (!disposed && IsHandleCreated) { try { BeginInvoke((Action)(delegate { ShowFailure("WebView2 渲染进程异常退出，请重新打开当前 Markdown 标签。"); })); } catch { } } };
+                core.Navigate(OfficeWebHost.Url("/markdown.html"));
+            }
+            catch (Exception ex) { ShowFailure("Markdown WebView2 初始化失败：" + ex.Message); }
+        }
+
+        private void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
+        {
+            if (disposed) return;
+            if (!e.IsSuccess) ShowFailure("Markdown 页面加载失败：" + e.WebErrorStatus);
+        }
+
+        private void OnAcceleratorKeyPressed(object sender, CoreWebView2AcceleratorKeyPressedEventArgs e)
+        {
+            if (disposed || Host == null) return;
+            if (e.KeyEventKind != CoreWebView2KeyEventKind.KeyDown && e.KeyEventKind != CoreWebView2KeyEventKind.SystemKeyDown) return;
+            Keys modifiers = Control.ModifierKeys;
+            if ((modifiers & Keys.Control) != Keys.Control) return;
+            bool alt = (modifiers & Keys.Alt) == Keys.Alt;
+            if (alt && e.VirtualKey != (uint)Keys.P) return;
+            // WebView2 owns keyboard focus in preview mode. Forward app chords
+            // from the CoreWebView2Controller event so Ctrl+F/H/S/V and the
+            // other native commands behave exactly as they do in Scintilla.
+            Keys key = (Keys)e.VirtualKey;
+            if (Host.HandlePreviewShortcut(key, (modifiers & Keys.Shift) == Keys.Shift, alt)) e.Handled = true;
+        }
+
+        private void OnWebMessageReceived(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            if (disposed) return;
+            try
+            {
+                Dictionary<string, object> msg = json.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);
+                if (msg == null) return;
+                string type = msg.ContainsKey("type") && msg["type"] != null ? Convert.ToString(msg["type"]) : "";
+                if (type == "ready")
+                {
+                    ready = true;
+                    PostTheme();
+                    FlushPending();
+                }
+                else if (type == "rendered")
+                {
+                    renderedCount++;
+                    firstRenderDone = true;
+                    lastError = "";
+                    try
+                    {
+                        lastRenderMs = DoubleValue(msg, "ms");
+                        lastScrollTop = DoubleValue(msg, "scrollTop");
+                        lastScrollHeight = DoubleValue(msg, "scrollHeight");
+                        lastClientHeight = DoubleValue(msg, "clientHeight");
+                        lastTableCount = (int)DoubleValue(msg, "tableCount");
                     }
                     catch { }
                 }
-                box.Invalidate();
+                else if (type == "error")
+                {
+                    lastError = msg.ContainsKey("message") && msg["message"] != null ? Convert.ToString(msg["message"]) : "Markdown 渲染失败";
+                }
+                else if (type == "open")
+                {
+                    string path = msg.ContainsKey("path") && msg["path"] != null ? Convert.ToString(msg["path"]) : "";
+                    string hash = msg.ContainsKey("hash") && msg["hash"] != null ? Convert.ToString(msg["hash"]) : "";
+                    if (Host != null && path.Length > 0) Host.OpenMarkdownLink(Tab, path + (hash.Length > 0 ? "#" + hash : ""));
+                }
+                else if (type == "setText")
+                {
+                    string text = msg.ContainsKey("text") && msg["text"] != null ? Convert.ToString(msg["text"]) : null;
+                    if (text != null && Owner != null) Owner.ApplyMarkdownFromPreview(text);
+                }
+                else if (type == "setMode")
+                {
+                    string mode = msg.ContainsKey("mode") && msg["mode"] != null ? Convert.ToString(msg["mode"]) : "";
+                    if (Owner != null && (mode == "source" || mode == "split" || mode == "preview")) Owner.SetMode(mode);
+                }
             }
+            catch { }
         }
 
-        private void RenderCore(string md, AppSettings s, bool keepScroll)
+        private static double DoubleValue(Dictionary<string, object> msg, string key)
         {
-            Palette p = Palette.Current;
-            if (keepScroll && !hasTopChar)
-            {
-                try { topCharBeforeRender = box.GetCharIndexFromPosition(new Point(UiDpi.Px(8), UiDpi.Px(8))); hasTopChar = true; } catch { }
-            }
-            List<LinkRange> newLinks = new List<LinkRange>();
-            box.SuspendLayout();
-            IntPtr forced = box.Handle;
-            box.ReadOnly = false;
-            box.SelectAll();
-            box.SelectionFont = GetFont(s.FontSize, false, false, false);
-            box.SelectionColor = p.Text;
-            box.SelectionBackColor = p.Bg;
-            box.SelectionIndent = 0; box.SelectionRightIndent = 0; box.SelectionHangingIndent = 0;
-            box.SelectionBullet = false;
-            box.SelectedText = "";
-            box.SelectionFont = GetFont(s.FontSize, false, false, false);
-            box.SelectionColor = p.Text;
-            box.SelectionBackColor = p.Bg;
-            box.SelectionTabs = new int[] { UiDpi.Px(180), UiDpi.Px(360), UiDpi.Px(540), UiDpi.Px(720), UiDpi.Px(900), UiDpi.Px(1080), UiDpi.Px(1260), UiDpi.Px(1440) };
-            float bodyPx = s.FontSize;
+            object value;
+            if (!msg.TryGetValue(key, out value) || value == null) return 0;
+            try { return Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture); }
+            catch { return 0; }
+        }
 
-            List<MdBlock> blocks = MarkdownParser.Parse(md);
-            if (blocks.Count == 0)
+        private void FlushPending()
+        {
+            if (!ready || !pendingRender || disposed) return;
+            pendingRender = false;
+            SendRender(pendingKeepScroll);
+        }
+
+        private void SendRender(bool keepScroll)
+        {
+            if (core == null || disposed) return;
+            try
             {
-                Append("这里还没有内容。切换到「源码」开始写 Markdown。", GetFont(bodyPx, false, true, false), p.TextMuted);
-                box.SelectionStart = 0;
-                box.SelectionLength = 0;
-                box.ReadOnly = true;
-                box.ResumeLayout();
-                hasTopChar = false;
-                lastRenderedWidth = box.ClientSize.Width;
-                return;
+                Dictionary<string, object> opts = new Dictionary<string, object>();
+                opts["keepScroll"] = keepScroll;
+                Dictionary<string, object> st = new Dictionary<string, object>();
+                st["fontSize"] = settings.FontSize;
+                st["mdWidth"] = settings.MdWidth;
+                st["wordWrap"] = settings.WordWrap;
+                opts["settings"] = st;
+                opts["baseDir"] = Tab != null && Tab.Path != null ? Path.GetDirectoryName(Tab.Path) : "";
+                opts["sep"] = "\\";
+                Dictionary<string, object> msg = new Dictionary<string, object>();
+                msg["type"] = "render";
+                msg["text"] = markdown;
+                msg["options"] = opts;
+                core.PostWebMessageAsJson(json.Serialize(msg));
             }
-            for (int bi = 0; bi < blocks.Count; bi++)
+            catch (Exception ex) { lastError = ex.Message; }
+        }
+
+        private void PostTheme()
+        {
+            if (core == null || disposed) return;
+            try
             {
-                MdBlock b = blocks[bi];
-                if (b.Type == MdBlockType.Heading)
+                Dictionary<string, object> msg = new Dictionary<string, object>();
+                msg["type"] = "theme";
+                msg["theme"] = Palette.Current.IsLight ? "light" : "dark";
+                core.PostWebMessageAsJson(json.Serialize(msg));
+            }
+            catch { }
+        }
+
+        private void ShowFailure(string message)
+        {
+            if (disposed) return;
+            lastError = message ?? "Markdown WebView2 不可用";
+            try { web.Visible = false; } catch { }
+            failure.Text = lastError;
+            failure.Visible = true;
+            failure.BringToFront();
+        }
+
+        internal string TestExecute(string script, int timeoutMs)
+        {
+            if (core == null || disposed) return null;
+            Task<string> task = core.ExecuteScriptAsync(script);
+            DateTime until = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+            while (!task.IsCompleted && DateTime.UtcNow < until && !disposed)
+            {
+                Application.DoEvents();
+                Thread.Sleep(12);
+            }
+            if (!task.IsCompleted) return null;
+            try { return task.Result; } catch { return null; }
+        }
+
+        /// <summary>
+        /// A hidden preview (another tab is active, or the editor is in source
+        /// mode) is put to sleep the same way Edge sleeps a background tab.
+        /// TrySuspendAsync lets Windows reclaim the renderer's working set and
+        /// stops its timers; Resume() happens before the preview is shown again.
+        /// </summary>
+        internal void SuspendForBackground()
+        {
+            if (disposed || core == null || !firstRenderDone) return;
+            // Hiding an ancestor does not always flip the WebView2 wrapper's
+            // own visibility flag.  Hide its immediate child explicitly so
+            // the native controller reports IsVisible=false.
+            try { web.Visible = false; } catch { }
+            try { if (controller != null) controller.IsVisible = false; } catch { }
+            suspendTrace = "start visible=" + Visible + " controller=" + (controller == null ? "null" : controller.IsVisible.ToString());
+            // Do the waits in a WinForms timer, which stays on the UI thread.
+            // A Task.Delay continuation here has no WindowsForms sync context
+            // in the test runner's message loop and would touch COM off-thread.
+            if (suspendTimer == null)
+            {
+                suspendTimer = new System.Windows.Forms.Timer();
+                suspendTimer.Interval = 80;
+                suspendTimer.Tick += SuspendTimerTick;
+            }
+            suspendChecks = 0;
+            suspendTimer.Start();
+        }
+
+        private void StopSuspendTimer()
+        {
+            try { if (suspendTimer != null) suspendTimer.Stop(); } catch { }
+        }
+
+        private void SuspendTimerTick(object sender, EventArgs e)
+        {
+            if (disposed || core == null) { StopSuspendTimer(); return; }
+            try
+            {
+                if (Visible || core.IsSuspended) { StopSuspendTimer(); return; }
+                if (++suspendChecks > 100) { StopSuspendTimer(); return; }
+                if (suspendPending) return;
+                // VisibleChanged can arrive just before WebView2 pushes
+                // IsVisible=false to its controller.  Wait until it is hidden.
+                if (controller != null && controller.IsVisible) return;
+                Task<bool> task = core.TrySuspendAsync();
+                suspendPending = true;
+                suspendTrace += " attempt=" + suspendChecks;
+                task.ContinueWith(delegate(Task<bool> done)
                 {
-                    float size = b.Level == 1 ? 24f : (b.Level == 2 ? 19f : (b.Level == 3 ? 16f : 13.5f));
-                    if (bi > 0) Append("\n", GetFont(8, false, false, false), p.Text);
-                    AppendInline(PreprocessHeadingText(b.Text), GetFont(size, true, false, false), b.Level <= 2 ? p.Text : p.Text, size, true, false, newLinks, b.Level <= 2 ? p.Accent : p.TextMuted, false);
-                    Append("\n", GetFont(bodyPx, false, false, false), p.Text);
-                    if (b.Level <= 2) AppendLine(p.Border, Math.Max(24, UiDpi.Lp(box.ClientSize.Width) - 120));
-                }
-                else if (b.Type == MdBlockType.Paragraph)
-                {
-                    AppendInline(b.Text, GetFont(bodyPx, false, false, false), p.Text, bodyPx, false, false, newLinks, p.TextMuted, false);
-                    Append("\n\n", GetFont(6, false, false, false), p.Text);
-                }
-                else if (b.Type == MdBlockType.List)
-                {
-                    for (int k = 0; k < b.Lines.Count; k++)
+                    try
                     {
-                        string item = b.Lines[k];
-                        string prefix = b.Ordered ? (b.ListStart + k) + ".  " : "•  ";
-                        if (item.StartsWith("[ ] ")) { prefix = "☐  "; item = item.Substring(4); }
-                        else if (item.StartsWith("[x] ") || item.StartsWith("[X] ")) { prefix = "☑  "; item = item.Substring(4); }
-                        Append(prefix, GetFont(bodyPx, false, false, false), b.HasTask ? p.Accent : p.Accent);
-                        AppendInline(item, GetFont(bodyPx, false, false, false), p.Text, bodyPx, false, false, newLinks, p.TextMuted, false);
-                        Append("\n", GetFont(bodyPx, false, false, false), p.Text);
-                    }
-                    Append("\n", GetFont(6, false, false, false), p.Text);
-                }
-                else if (b.Type == MdBlockType.Code)
-                {
-                    Append("\n", GetFont(5, false, false, false), p.Text);
-                    string lang = (b.Text ?? "").Trim();
-                    if (lang.Length > 0)
-                    {
-                        Append("  " + lang + "\n", GetFont(8f, true, false, true), p.CodeKeyword);
-                    }
-                    for (int k = 0; k < b.Lines.Count; k++)
-                    {
-                        Append("│ ", GetFont(bodyPx, false, false, true), p.Accent);
-                        Append(b.Lines[k], GetFont(Math.Max(11f, bodyPx - 1f), false, false, true), p.CodeString);
-                        Append("\n", GetFont(bodyPx - 1f, false, false, true), p.Text);
-                    }
-                    Append("\n", GetFont(7, false, false, false), p.Text);
-                }
-                else if (b.Type == MdBlockType.Quote)
-                {
-                    for (int k = 0; k < b.Lines.Count; k++)
-                    {
-                        System.Text.RegularExpressions.Match callout = System.Text.RegularExpressions.Regex.Match(b.Lines[k], @"^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                        if (k == 0 && callout.Success)
+                        if (web.IsDisposed) return;
+                        web.BeginInvoke((Action)(delegate
                         {
-                            string typ = callout.Groups[1].Value.ToUpperInvariant();
-                            string label = typ == "WARNING" || typ == "CAUTION" ? "注意" : (typ == "IMPORTANT" ? "重要" : "提示");
-                            Append(" " + label + " \n", GetFont(8.5f, true, false, false), p.Accent);
-                            continue;
-                        }
-                        Append("▎ ", GetFont(bodyPx + 2, true, false, false), p.Accent);
-                        AppendInline(b.Lines[k], GetFont(bodyPx, false, true, false), p.TextMuted, bodyPx, false, true, newLinks, p.TextMuted, false);
-                        Append("\n", GetFont(bodyPx, false, false, false), p.Text);
-                    }
-                    Append("\n", GetFont(6, false, false, false), p.Text);
-                }
-                else if (b.Type == MdBlockType.Table)
-                {
-                    int cols = 0; foreach (List<string> r in b.Rows) if (r.Count > cols) cols = r.Count;
-                    if (cols > 0)
-                    {
-                        for (int ri = 0; ri < b.Rows.Count; ri++)
-                        {
-                            List<string> row = b.Rows[ri];
-                            for (int ci = 0; ci < cols; ci++)
+                            suspendPending = false;
+                            if (disposed) return;
+                            try
                             {
-                                AppendInline(ci < row.Count ? row[ci] : "", GetFont(bodyPx, ri == 0, false, false), ri == 0 ? p.Accent : p.Text, bodyPx, ri == 0, false, newLinks, p.TextMuted, false);
-                                if (ci < cols - 1) Append("\t", GetFont(bodyPx, false, false, false), p.Text);
+                                if (done.Status == TaskStatus.RanToCompletion)
+                                {
+                                    suspendTrace += " result=" + done.Result;
+                                    if (done.Result)
+                                    {
+                                        StopSuspendTimer();
+                                        // The tab may have been shown while the
+                                        // asynchronous suspend request was in flight.
+                                        if (Visible && core.IsSuspended) core.Resume();
+                                    }
+                                }
+                                else suspendTrace += " task=" + done.Status;
                             }
-                            Append("\n", GetFont(bodyPx, false, false, false), p.Text);
-                            if (ri == 0) AppendLine(p.AccentSoft, Math.Min(760, Math.Max(180, UiDpi.Lp(box.ClientSize.Width) - 120)));
-                        }
-                        Append("\n", GetFont(6, false, false, false), p.Text);
+                            catch { }
+                        }));
                     }
-                }
-                else if (b.Type == MdBlockType.Rule)
-                {
-                    AppendLine(p.BorderStrong, Math.Max(200, UiDpi.Lp(box.ClientSize.Width) - 120));
-                    Append("\n", GetFont(8, false, false, false), p.Text);
-                }
+                    catch { }
+                });
             }
-            box.SelectionStart = 0;
-            box.SelectionLength = 0;
-            box.SelectionFont = GetFont(bodyPx, false, false, false);
-            box.SelectionColor = p.Text;
-            box.SelectionBackColor = p.Bg;
-            box.ReadOnly = true;
-            links.Clear(); links.AddRange(newLinks);
-            if (keepScroll && hasTopChar)
+            catch (Exception ex)
             {
-                try { topCharBeforeRender = Math.Min(topCharBeforeRender, Math.Max(0, box.TextLength - 1)); box.Select(topCharBeforeRender, 0); box.ScrollToCaret(); box.Select(0, 0); }
-                catch { }
-            }
-            else { box.Select(0, 0); try { box.ScrollToCaret(); } catch { } }
-            box.ResumeLayout();
-            box.Invalidate();
-            lastRenderedWidth = box.ClientSize.Width;
-        }
-
-        private static string PreprocessHeadingText(string text) { return text ?? ""; }
-
-        private void AppendLine(Color color, int width)
-        {
-            // A faint horizontal rule built from box-drawing characters, sized to the reading column.
-            int count = Math.Max(8, Math.Min(110, (int)(width / 9.2)));
-            Append(new string('─', count), GetFont(6.5f, false, false, false), color);
-            Append("\n", GetFont(4, false, false, false), color);
-        }
-
-        private void Append(string text, Font font, Color color)
-        {
-            AppendStyled(text, font, color, Palette.Current.Bg);
-        }
-
-        /// <summary>Append text, then style the inserted range. Styling after insertion is reliable
-        /// across all RichEdit versions (insertion-point font changes can be dropped).</summary>
-        private void AppendStyled(string text, Font font, Color color, Color backColor)
-        {
-            if (string.IsNullOrEmpty(text)) return;
-            int start = box.TextLength;
-            box.Select(start, 0);
-            box.AppendText(text);
-            int end = box.TextLength;
-            if (end > start)
-            {
-                box.Select(start, end - start);
-                box.SelectionBackColor = backColor;
-                box.SelectionColor = color;
-                box.SelectionFont = font;
-            }
-            box.Select(box.TextLength, 0);
-        }
-
-        private void AppendInline(string text, Font font, Color color, float bodyPx, bool bold, bool italic, List<LinkRange> outLinks, Color linkColor, bool inLink)
-        {
-            if (string.IsNullOrEmpty(text)) { return; }
-            int i = 0; bool b = bold, it = italic, strike = false;
-            while (i < text.Length)
-            {
-                char c = text[i];
-                if (c == '\\' && i + 1 < text.Length) { Append(text[i + 1].ToString(), CurrentInlineFont(bodyPx, b, it, strike, false), color); i += 2; continue; }
-                if (c == '<')
-                {
-                    int gt = text.IndexOf('>', i + 1);
-                    if (gt > i)
-                    {
-                        string tag = text.Substring(i + 1, gt - i - 1).Trim().ToLowerInvariant();
-                        if (tag == "kbd")
-                        {
-                            int end = text.IndexOf("</kbd>", gt + 1, StringComparison.OrdinalIgnoreCase);
-                            if (end > gt)
-                            {
-                                string key = text.Substring(gt + 1, end - gt - 1);
-                                AppendStyled(key, GetFont(Math.Max(10f, bodyPx - 1f), false, false, true), Palette.Current.Text, UiMix(Palette.Current.Bg, Palette.Current.BgHover, 0.85f));
-                                i = end + 6; continue;
-                            }
-                        }
-                        else if (tag == "br") { Append("\n", CurrentInlineFont(bodyPx, b, it, strike, false), color); i = gt + 1; continue; }
-                        else if (System.Text.RegularExpressions.Regex.IsMatch(tag, @"^/?[a-z][a-z0-9]*(?:\s+[^<>]*)?/?$"))
-                        {
-                            // Ignore harmless inline HTML tags; the native preview renders their text content.
-                            i = gt + 1; continue;
-                        }
-                    }
-                }
-                if (c == '`')
-                {
-                    int end = text.IndexOf('`', i + 1);
-                    if (end > i)
-                    {
-                        string code = text.Substring(i + 1, end - i - 1);
-                        Font cf = CurrentInlineFont(bodyPx, false, false, false, true);
-                        AppendStyled(code, cf, Palette.Current.CodeString, UiMix(Palette.Current.Bg, Palette.Current.BgHover, 0.7f));
-                        i = end + 1; continue;
-                    }
-                }
-                if (c == '!' && i + 1 < text.Length && text[i + 1] == '[')
-                {
-                    int close = text.IndexOf(']', i + 2);
-                    if (close > 0 && close + 1 < text.Length && text[close + 1] == '(')
-                    {
-                        int pclose = text.IndexOf(')', close + 2);
-                        if (pclose > 0)
-                        {
-                            string alt = text.Substring(i + 2, close - i - 2);
-                            Append("[图片" + (alt.Length > 0 ? "：" + alt : "") + "]", CurrentInlineFont(bodyPx, false, true, false, false), linkColor);
-                            i = pclose + 1; continue;
-                        }
-                    }
-                }
-                if (c == '[')
-                {
-                    int close = text.IndexOf(']', i + 1);
-                    if (close > 0 && close + 1 < text.Length && text[close + 1] == '(')
-                    {
-                        int pclose = text.IndexOf(')', close + 2);
-                        if (pclose > 0)
-                        {
-                            string label = text.Substring(i + 1, close - i - 1);
-                            string url = text.Substring(close + 2, pclose - close - 2).Trim();
-                            int start = box.TextLength;
-                            AppendInline(label, CurrentInlineFont(bodyPx, b, it, strike, false), linkColor, bodyPx, b, it, outLinks, linkColor, true);
-                            LinkRange lr = new LinkRange(); lr.Start = start; lr.Length = box.TextLength - start; lr.Url = url;
-                            if (lr.Length > 0) outLinks.Add(lr);
-                            i = pclose + 1; continue;
-                        }
-                    }
-                }
-                if (i + 1 < text.Length && ((c == '*' && text[i + 1] == '*') || (c == '_' && text[i + 1] == '_')))
-                { b = !b; i += 2; continue; }
-                if (i + 1 < text.Length && c == '~' && text[i + 1] == '~') { strike = !strike; i += 2; continue; }
-                if (c == '*' || c == '_') { it = !it; i++; continue; }
-                if (c == '\n') { Append("\n", CurrentInlineFont(bodyPx, b, it, strike, false), color); i++; continue; }
-                // Emit a run until the next interesting character.
-                int j = i + 1;
-                while (j < text.Length)
-                {
-                    char x = text[j];
-                    if (x == '\\' || x == '`' || x == '[' || x == '!' || x == '*' || x == '_' || x == '~' || x == '\n' || x == '<') break;
-                    j++;
-                }
-                Append(text.Substring(i, j - i), CurrentInlineFont(bodyPx, b, it, strike, false), color);
-                i = j;
+                suspendPending = false;
+                suspendTrace += " error=" + ex.Message;
+                suspendChecks += 30;
             }
         }
 
-        private Font CurrentInlineFont(float px, bool bold, bool italic, bool strike, bool mono)
+        internal void ResumeForVisible()
         {
-            Font f = GetFont(px, bold, italic, mono);
-            if (!strike) return f;
-            // Strikeout is uncommon; create a tiny derived font only for that run.
-            return new Font(f, f.Style | FontStyle.Strikeout);
+            if (disposed || core == null) return;
+            StopSuspendTimer();
+            suspendPending = false;
+            try { web.Visible = true; } catch { }
+            try { if (controller != null) controller.IsVisible = true; } catch { }
+            try { if (core.IsSuspended) core.Resume(); } catch { }
         }
 
-        private static Color UiMix(Color a, Color b, float amount)
+        internal bool TestIsSuspended
         {
-            return Color.FromArgb((int)(a.R + (b.R - a.R) * amount), (int)(a.G + (b.G - a.G) * amount), (int)(a.B + (b.B - a.B) * amount));
+            get { try { return core != null && core.IsSuspended; } catch { return false; } }
         }
 
-        private LinkRange LinkAt(int index)
+        internal string TestSuspendTrace { get { return suspendTrace; } }
+
+        internal string GetPrintHtml(int timeoutMs)
         {
-            foreach (LinkRange l in links) if (index >= l.Start && index < l.Start + l.Length) return l;
-            return null;
+            if (core == null || disposed || !firstRenderDone) return null;
+            string raw = TestExecute("(function(){var b=document.querySelector('#pane-preview .md-body');return b?b.outerHTML:'';})()", timeoutMs);
+            if (raw == null) return null;
+            try { return json.Deserialize<string>(raw) ?? ""; } catch { return null; }
         }
 
-        private void BoxMouseClick(object sender, MouseEventArgs e)
+        internal bool TestPreviewShortcut(Keys key, bool shift)
         {
-            if (e.Button != MouseButtons.Left) return;
-            int idx = box.GetCharIndexFromPosition(e.Location);
-            LinkRange l = LinkAt(idx);
-            if (l == null) return;
-            if (Host != null) Host.OpenMarkdownLink(Tab, l.Url);
-        }
-
-        private void BoxMouseMove(object sender, MouseEventArgs e)
-        {
-            int idx = box.GetCharIndexFromPosition(e.Location);
-            box.Cursor = LinkAt(idx) != null ? Cursors.Hand : Cursors.IBeam;
+            return Host != null && Host.HandlePreviewShortcut(key, shift);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) Palette.Changed -= PaletteChanged;
+            if (disposing)
+            {
+                disposed = true;
+                try { if (suspendTimer != null) { suspendTimer.Stop(); suspendTimer.Dispose(); } } catch { }
+                try { Palette.Changed -= OnPaletteChanged; } catch { }
+                try { if (core != null) core.WebMessageReceived -= OnWebMessageReceived; } catch { }
+                try { if (controller != null) controller.AcceleratorKeyPressed -= OnAcceleratorKeyPressed; } catch { }
+                try { web.Dispose(); } catch { }
+                try { failure.Dispose(); } catch { }
+            }
             base.Dispose(disposing);
         }
     }

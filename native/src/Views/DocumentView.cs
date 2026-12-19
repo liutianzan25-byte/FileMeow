@@ -16,10 +16,6 @@ namespace FileMeow.Native
         public ArchiveEntryInfo ArchiveEntry;
         public string Key;
         public bool IsVirtual;
-        // Set when the user explicitly chooses the native read-only Office view
-        // (or after a WebView2 failure). Reopening the tab keeps that choice.
-        public bool PreferNativeOffice;
-
         public string DisplayTitle
         {
             get

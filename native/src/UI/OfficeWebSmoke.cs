@@ -151,7 +151,6 @@ namespace FileMeow.Native
 
         public static int Run(string directory, string repoRoot)
         {
-            Environment.SetEnvironmentVariable("FILEMEOW_OFFICE_AUTO", "1");
             outDir = Path.GetFullPath(directory);
             Directory.CreateDirectory(outDir);
             log = new StringBuilder();
@@ -275,6 +274,16 @@ namespace FileMeow.Native
                     string editorProbe = EvalString(word, "(function(){try{var e=window.__aidocs&&window.__aidocs.editor;return e?('commands:'+(!!(e.commands&&e.commands.insertContent))+'|chain:'+(!!e.chain)):'no-editor';}catch(x){return 'err:'+x.message;}})()");
                     L("INFO editor probe: " + (editorProbe ?? "(null)"));
                     Shot("07-word-webview");
+                    string officePrintDir = Path.Combine(outDir, "print-pdf"); Directory.CreateDirectory(officePrintDir);
+                    string oldOfficePrintDir = Environment.GetEnvironmentVariable("FILEMEOW_PRINT_PDF_DIR");
+                    Environment.SetEnvironmentVariable("FILEMEOW_PRINT_PDF_DIR", officePrintDir);
+                    form.TestPrintActive();
+                    WaitFor(delegate { return Directory.GetFiles(officePrintDir, "print-office-word-*.pdf.ok").Length > 0; }, 20000);
+                    string[] officePrinted = Directory.GetFiles(officePrintDir, "print-office-word-*.pdf");
+                    bool officePrintedOk = false;
+                    if (officePrinted.Length > 0) { try { byte[] ph = File.ReadAllBytes(officePrinted[0]); officePrintedOk = ph.Length > 2000 && Encoding.ASCII.GetString(ph, 0, 5) == "%PDF-" && File.Exists(officePrinted[0] + ".ok"); } catch { } }
+                    Check(officePrintedOk, "print button renders the live WebView2 Office page through WebView2 print settings", officePrinted.Length == 0 ? "no Office print PDF" : officePrinted[0] + " size=" + new FileInfo(officePrinted[0]).Length);
+                    Environment.SetEnvironmentVariable("FILEMEOW_PRINT_PDF_DIR", oldOfficePrintDir);
 
                     long beforeMtime = File.GetLastWriteTimeUtc(wordPath).Ticks;
                     // Insert real text through the editor's Tiptap command API (not by
@@ -331,15 +340,12 @@ namespace FileMeow.Native
                     form.TestSelectTab(2); Pump(500); // Word stays alive
                     Check(form.TestActiveTitle == "edit-me.docx" && form.TestActiveOfficeWeb == word && word.IsReady, "switching tabs keeps the live Word WebView alive", form.TestActiveTitle);
 
-                    // Native fallback choice and return to WebView.
-                    form.TestSetMode("native"); Pump(500);
-                    Check(form.TestActiveView is WordView, "native read-only Office view remains available as a fallback", form.TestActiveView == null ? "null" : form.TestActiveView.GetType().Name);
-                    Shot("10-word-native-fallback");
-                    form.TestSetMode("webview");
-                    bool backReady = WaitFor(delegate { OfficeWebDocumentView v = form.TestActiveOfficeWeb; return v != null && v != word && v.IsReady; }, 30000);
-                    OfficeWebDocumentView wordAgain = form.TestActiveOfficeWeb;
-                    Check(backReady && wordAgain != null && wordAgain.EngineKind == "word", "Word returns to the WebView2 editor from the native fallback", wordAgain == null ? "no web view" : (wordAgain.IsReady ? "ready" : wordAgain.ErrorText));
-                    if (backReady && wordAgain != null) Shot("11-word-webview-again");
+                    // The Office trio uses only the in-tab WebView2 bridge now:
+                    // there is neither a native renderer nor a native fallback.
+                    Check(form.TestActiveView.GetModes() == null, "Office tabs no longer expose a native/WebView renderer switch", form.TestActiveView.GetModes() == null ? "none" : form.TestActiveView.GetModes().Count + " legacy modes");
+                    form.TestSetMode("native"); Pump(250);
+                    Check(ReferenceEquals(form.TestActiveOfficeWeb, word) && word.IsReady, "Office documents stay in the live WebView2 bridge even if native mode is requested", form.TestActiveOfficeWeb == null ? "no web view" : "same=" + ReferenceEquals(form.TestActiveOfficeWeb, word));
+                    Shot("10-word-webview-remains");
 
                     // Theme propagation to the rich preview page.
                     form.TestSelectTab(1); Pump(450);

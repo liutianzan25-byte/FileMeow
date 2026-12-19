@@ -24,6 +24,7 @@ body {
 
 .print-root {
   padding: 4mm 3mm;
+  page: filemeow-paper;
 }
 
 .print-loading {
@@ -232,8 +233,12 @@ body {
 
 /* ------------------------------------------------------------------ paper rules */
 
-@page {
-  margin: 12mm;
+/* A named page with zero paper margin keeps Chromium from reserving room for
+   its injected date / URL / page-number header and footer in the print
+   preview.  The paper margin is instead real content padding below, so it
+   works the same for Markdown, plain text, CSV and rendered PDF pages. */
+@page filemeow-paper {
+  margin: 0;
 }
 
 @media print {
@@ -241,7 +246,7 @@ body {
     background: #fff !important;
   }
   .print-root {
-    padding: 0;
+    padding: 12mm !important;
   }
   h1, h2, h3, h4, h5, h6 {
     page-break-after: avoid;

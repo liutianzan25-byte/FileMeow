@@ -31,6 +31,10 @@ namespace FileMeow.Native
             {
                 return UiTestRunner.Run(args[1], args[2]);
             }
+            if (args != null && args.Length > 2 && args[0] == "--align-test")
+            {
+                return MarkdownAlignmentRunner.Run(args[1], args[2]);
+            }
             if (args != null && args.Length > 2 && args[0] == "--office-test")
             {
                 return OfficeWebTestRunner.Run(args[1], args[2]);

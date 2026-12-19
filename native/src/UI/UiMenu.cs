@@ -19,6 +19,11 @@ namespace FileMeow.Native
     {
         public static void Show(Control owner, Point screenPoint, IEnumerable<MenuEntry> entries, Action<string> picked)
         {
+            Show(owner, screenPoint, entries, picked, ToolStripDropDownDirection.Default);
+        }
+
+        public static void Show(Control owner, Point screenPoint, IEnumerable<MenuEntry> entries, Action<string> picked, ToolStripDropDownDirection direction)
+        {
             Palette p = Palette.Current;
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.BackColor = p.BgElev; menu.ForeColor = p.Text;
@@ -38,16 +43,34 @@ namespace FileMeow.Native
                 mi.Click += delegate { menu.Close(); if (picked != null) picked(item.Key); };
                 menu.Items.Add(mi);
             }
-            menu.Closed += delegate { try { menu.Dispose(); } catch { } };
-            menu.Show(screenPoint);
+            // Never dispose a ContextMenuStrip inside its own Closed event:
+            // ToolStripManager is still using it while it processes the click
+            // or activation change that closed the menu. Defer disposal until
+            // the owner's next message-loop turn; this fixes the
+            // ObjectDisposedException reported from the settings dropdowns.
+            menu.Closed += delegate
+            {
+                try
+                {
+                    if (owner != null && owner.IsHandleCreated) owner.BeginInvoke((Action)(delegate { try { menu.Dispose(); } catch { } }));
+                }
+                catch { }
+            };
+            if (direction == ToolStripDropDownDirection.Default) menu.Show(screenPoint);
+            else menu.Show(screenPoint, direction);
             menu.Focus();
         }
 
         public static void ShowChoices(Control owner, Point screenPoint, string[] labels, string[] values, string currentValue, Action<string> picked)
         {
+            ShowChoices(owner, screenPoint, labels, values, currentValue, picked, ToolStripDropDownDirection.Default);
+        }
+
+        public static void ShowChoices(Control owner, Point screenPoint, string[] labels, string[] values, string currentValue, Action<string> picked, ToolStripDropDownDirection direction)
+        {
             List<MenuEntry> entries = new List<MenuEntry>();
             for (int i = 0; i < labels.Length; i++) entries.Add(new MenuEntry(labels[i], values[i], values[i] == currentValue));
-            Show(owner, screenPoint, entries, picked);
+            Show(owner, screenPoint, entries, picked, direction);
         }
     }
 }

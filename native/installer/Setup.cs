@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -15,7 +16,7 @@ namespace FileMeow.Installer
 {
     internal static class Program
     {
-        internal const string Version = "2.0.1";
+        internal const string Version = "2.1.0";
         internal const string PayloadResource = "FileMeow.Payload.zip";
         internal static string[] Args;
         internal static string LogPath = Path.Combine(Path.GetTempPath(), "FileMeow-setup.log");
@@ -156,6 +157,60 @@ namespace FileMeow.Installer
         internal const string ProgId = "FileMeow.Native";
         internal const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\FileMeow";
         private static readonly string[] LegacyCategoryProgIds = new string[] { "FileMeow.Archive", "FileMeow.Code", "FileMeow.Data", "FileMeow.Document", "FileMeow.Markdown", "FileMeow.Notebook", "FileMeow.Pdf", "FileMeow.Sheet", "FileMeow.Slides", "FileMeow.Text", "FileMeow.Web", "FileMeow.Word", "FileMeow.exe" };
+        private static readonly string[] RunExtensions = new string[] { "bat", "cmd", "ps1", "sh", "bash", "zsh", "fish" };
+        private static readonly string[] LegacyTypeIconHandlers = new string[] { "{5E3E8B8C-6D6F-4C06-9B7A-2A8E1B1D7A01}", "{5E3E8B8C-6D6F-4C06-9B7A-2A8E1B1D7A02}" };
+
+        [DllImport("shell32.dll")]
+        private static extern void SHChangeNotify(uint eventId, uint flags, IntPtr item1, IntPtr item2);
+
+        private sealed class TypeFamily
+        {
+            public readonly string ProgId;
+            public readonly string TypeName;
+            public readonly string Icon;
+            public readonly string[] Exts;
+            public TypeFamily(string progId, string typeName, string icon, string[] exts)
+            {
+                ProgId = progId; TypeName = typeName; Icon = icon; Exts = exts;
+            }
+        }
+
+        // Original 1.1.2 per-type icons (icons/*.ico). The native installer
+        // registers a distinct ProgID / DefaultIcon for each family instead of
+        // painting every supported file with the generic FileMeow app icon.
+        private static readonly TypeFamily[] Families = new TypeFamily[]
+        {
+            new TypeFamily("FileMeow.Word", "FileMeow Word 文档", "word.ico", new string[] { "docx", "docm", "dotx" }),
+            new TypeFamily("FileMeow.Sheet", "FileMeow 表格", "sheet.ico", new string[] { "xlsx", "xlsm", "xltx", "ods", "csv", "tsv" }),
+            new TypeFamily("FileMeow.Slides", "FileMeow 演示文稿", "slides.ico", new string[] { "pptx", "pptm", "potx" }),
+            new TypeFamily("FileMeow.Pdf", "FileMeow PDF 文档", "pdf.ico", new string[] { "pdf" }),
+            new TypeFamily("FileMeow.Markdown", "FileMeow Markdown 文档", "markdown.ico", new string[] { "md", "markdown", "mdx", "mdown" }),
+            new TypeFamily("FileMeow.Text", "FileMeow 文本文件", "text.ico", new string[] { "txt", "log" }),
+            new TypeFamily("FileMeow.Web", "FileMeow 网页文件", "web.ico", new string[] { "html", "htm", "xhtml", "css", "scss", "less", "svg" }),
+            new TypeFamily("FileMeow.Data", "FileMeow 数据/配置文件", "data.ico", new string[] { "json", "jsonc", "json5", "xml", "yaml", "yml", "toml", "ini", "cfg", "conf", "properties", "diff", "patch", "graphql", "gql" }),
+            new TypeFamily("FileMeow.Code", "FileMeow 源代码", "code.ico", new string[] { "js", "mjs", "cjs", "jsx", "ts", "tsx", "vue", "svelte", "py", "pyw", "java", "kt", "kts", "scala", "groovy", "gradle", "c", "h", "cc", "cpp", "cxx", "hpp", "hh", "cs", "fs", "vb", "go", "rs", "swift", "m", "mm", "lua", "pl", "pm", "r", "dart", "zig", "sql", "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd" }),
+            new TypeFamily("FileMeow.Notebook", "FileMeow Notebook", "notebook.ico", new string[] { "ipynb" }),
+            new TypeFamily("FileMeow.Archive", "FileMeow 压缩包", "archive.ico", new string[] { "zip", "jar", "war", "ear", "nupkg", "apk", "tar", "gz", "tgz" })
+        };
+
+        private static bool IsRunExtension(string ext)
+        {
+            foreach (string candidate in RunExtensions) if (string.Equals(candidate, ext, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        private static TypeFamily FamilyOf(string ext)
+        {
+            foreach (TypeFamily family in Families)
+                foreach (string candidate in family.Exts)
+                    if (string.Equals(candidate, ext, StringComparison.OrdinalIgnoreCase)) return family;
+            return null;
+        }
+
+        private static string TypeIconPath(string target, string iconFile)
+        {
+            return Path.Combine(Path.Combine(target, "icons"), iconFile);
+        }
 
         internal static bool HasRunningFileMeow()
         {
@@ -277,6 +332,7 @@ namespace FileMeow.Installer
                 // Clean up associations created by FileMeow 1.x (FileMeow.<Type> ProgIDs and HKCU
                 // defaults that would point at the removed Electron launcher).
                 CleanLegacyAssociations(hkcu, target);
+                RemoveLegacyTypeIconHandlers(hkcu);
                 using (RegistryKey classes = hkcu.CreateSubKey(@"Software\Classes"))
                 {
                     using (RegistryKey app = classes.CreateSubKey(@"Applications\FileMeow.exe"))
@@ -294,18 +350,47 @@ namespace FileMeow.Installer
                         using (RegistryKey icon = prog.CreateSubKey("DefaultIcon")) icon.SetValue("", exe + ",0", RegistryValueKind.String);
                         using (RegistryKey cmd = prog.CreateSubKey(@"shell\open\command")) cmd.SetValue("", "\"" + exe + "\" \"%1\"", RegistryValueKind.String);
                     }
+                    foreach (TypeFamily family in Families)
+                    {
+                        using (RegistryKey prog = classes.CreateSubKey(family.ProgId))
+                        {
+                            prog.SetValue("", family.TypeName, RegistryValueKind.String);
+                            prog.SetValue("FriendlyTypeName", family.TypeName, RegistryValueKind.String);
+                            using (RegistryKey icon = prog.CreateSubKey("DefaultIcon")) icon.SetValue("", TypeIconPath(target, family.Icon) + ",0", RegistryValueKind.String);
+                            using (RegistryKey cmd = prog.CreateSubKey(@"shell\open\command")) cmd.SetValue("", "\"" + exe + "\" \"%1\"", RegistryValueKind.String);
+                        }
+                    }
                     foreach (string ext in Extensions)
                     {
                         using (RegistryKey key = classes.CreateSubKey("." + ext + @"\OpenWithProgids"))
                             key.SetValue(ProgId, new byte[0], RegistryValueKind.None);
+                        TypeFamily family = FamilyOf(ext);
+                        if (family == null || IsRunExtension(ext)) continue;
+                        try
+                        {
+                            using (RegistryKey extKey = classes.CreateSubKey("." + ext))
+                            {
+                                extKey.SetValue("", family.ProgId, RegistryValueKind.String);
+                                using (RegistryKey icon = extKey.CreateSubKey("DefaultIcon"))
+                                    icon.SetValue("", TypeIconPath(target, family.Icon) + ",0", RegistryValueKind.String);
+                                using (RegistryKey ow = extKey.CreateSubKey("OpenWithProgids"))
+                                    ow.SetValue(family.ProgId, new byte[0], RegistryValueKind.None);
+                            }
+                        }
+                        catch (Exception ex) { Program.Log("type icon " + ext + " failed: " + ex.Message); }
                     }
                 }
+                OverrideTypeIcons(hkcu, target);
                 using (RegistryKey capRoot = hkcu.CreateSubKey(@"Software\FileMeow\Capabilities"))
                 {
                     capRoot.SetValue("ApplicationName", "FileMeow", RegistryValueKind.String);
                     capRoot.SetValue("ApplicationDescription", "FileMeow 原生文件工作台，按需使用 WebView2 Office 模块", RegistryValueKind.String);
                     using (RegistryKey fa = capRoot.CreateSubKey("FileAssociations"))
-                        foreach (string ext in Extensions) fa.SetValue("." + ext, ProgId, RegistryValueKind.String);
+                        foreach (string ext in Extensions)
+                        {
+                            TypeFamily family = FamilyOf(ext);
+                            fa.SetValue("." + ext, family != null && !IsRunExtension(ext) ? family.ProgId : ProgId, RegistryValueKind.String);
+                        }
                 }
                 using (RegistryKey reg = hkcu.CreateSubKey(@"Software\RegisteredApplications")) reg.SetValue("FileMeow", @"Software\FileMeow\Capabilities", RegistryValueKind.String);
                 using (RegistryKey un = hkcu.CreateSubKey(UninstallKey))
@@ -322,6 +407,7 @@ namespace FileMeow.Installer
                     un.SetValue("NoRepair", 1, RegistryValueKind.DWord);
                     un.SetValue("EstimatedSize", (int)(bytes / 1024), RegistryValueKind.DWord);
                 }
+                try { SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); } catch { }
             }
         }
 
@@ -384,6 +470,162 @@ namespace FileMeow.Installer
             catch { }
         }
 
+        /// <summary>The old native experiment left orphaned ShellEx icon handlers
+        /// that repainted every extension with the app logo. Remove only those
+        /// known GUIDs; the restored per-type icons live in DefaultIcon.</summary>
+        private static void RemoveLegacyTypeIconHandlers(RegistryKey hkcu)
+        {
+            try
+            {
+                using (RegistryKey classes = hkcu.OpenSubKey(@"Software\Classes", true))
+                {
+                    if (classes == null) return;
+                    foreach (string extName in classes.GetSubKeyNames())
+                    {
+                        if (!extName.StartsWith(".", StringComparison.Ordinal)) continue;
+                        try
+                        {
+                            using (RegistryKey se = classes.OpenSubKey(extName + @"\ShellEx", true))
+                            {
+                                if (se == null) continue;
+                                foreach (string interfaceId in se.GetSubKeyNames())
+                                {
+                                    try
+                                    {
+                                        string val;
+                                        using (RegistryKey handler = se.OpenSubKey(interfaceId, false))
+                                        {
+                                            if (handler == null) continue;
+                                            val = (Convert.ToString(handler.GetValue("")) ?? "").Trim();
+                                        }
+                                        bool legacy = false;
+                                        foreach (string guid in LegacyTypeIconHandlers)
+                                            if (string.Equals(val, guid, StringComparison.OrdinalIgnoreCase)) legacy = true;
+                                        if (!legacy) continue;
+                                        se.DeleteSubKeyTree(interfaceId, false);
+                                        Program.Log("removed stale type icon handler " + extName + @"\ShellEx\" + interfaceId);
+                                    }
+                                    catch { }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static string ReadClassesDefault(string subKeyPath)
+        {
+            try
+            {
+                using (RegistryKey k = Registry.ClassesRoot.OpenSubKey(subKeyPath))
+                    return k == null ? null : Convert.ToString(k.GetValue(""));
+            }
+            catch { return null; }
+        }
+
+        /// <summary>Original 1.1.2 OverrideTypeIcons(): Explorer resolves an
+        /// associated file's icon through the selected ProgID (for example
+        /// ASC.Show.12 for .pptx), so paint that per-user ProgID DefaultIcon
+        /// with the FileMeow type family icon too. The original value is backed
+        /// up under HKCU\Software\FileMeow\IconBackup and restored by uninstall.</summary>
+        private static void OverrideTypeIcons(RegistryKey hkcu, string target)
+        {
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            RegistryKey backup = null;
+            try { backup = hkcu.CreateSubKey(@"Software\FileMeow\IconBackup"); } catch { }
+            foreach (string ext in Extensions)
+            {
+                if (IsRunExtension(ext)) continue;
+                TypeFamily family = FamilyOf(ext);
+                if (family == null) continue;
+                string wanted = TypeIconPath(target, family.Icon) + ",0";
+                List<string> progIds = new List<string>();
+                try
+                {
+                    using (RegistryKey k = hkcu.OpenSubKey(@"Software\Classes\." + ext))
+                        if (k != null) progIds.Add(Convert.ToString(k.GetValue("")));
+                }
+                catch { }
+                try
+                {
+                    using (RegistryKey k = hkcu.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\." + ext + @"\UserChoice"))
+                        if (k != null) progIds.Add(Convert.ToString(k.GetValue("ProgId")));
+                }
+                catch { }
+                try
+                {
+                    using (RegistryKey k = Registry.ClassesRoot.OpenSubKey("." + ext + @"\OpenWithProgids"))
+                        if (k != null) foreach (string name in k.GetValueNames()) progIds.Add(name);
+                }
+                catch { }
+                foreach (string progId in progIds)
+                {
+                    if (string.IsNullOrEmpty(progId)) continue;
+                    if (progId.StartsWith("FileMeow.", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (seen.Contains(progId)) continue;
+                    seen.Add(progId);
+                    string current = ReadClassesDefault(progId + @"\DefaultIcon");
+                    if (string.IsNullOrEmpty(current)) continue;
+                    bool ours = current.StartsWith(target, StringComparison.OrdinalIgnoreCase)
+                        || current.IndexOf(@"\Programs\FileMeow\icons\", StringComparison.OrdinalIgnoreCase) >= 0
+                        || current.IndexOf("/Programs/FileMeow/icons/", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (ours)
+                    {
+                        string hklm = null;
+                        try
+                        {
+                            using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Classes\" + progId + @"\DefaultIcon"))
+                                if (k != null) hklm = Convert.ToString(k.GetValue(""));
+                        }
+                        catch { }
+                        if (!string.IsNullOrEmpty(hklm) && hklm.IndexOf("FileMeow\\icons", StringComparison.OrdinalIgnoreCase) < 0) current = hklm;
+                        else
+                        {
+                            string saved = backup == null ? null : Convert.ToString(backup.GetValue(progId));
+                            if (!string.IsNullOrEmpty(saved) && saved.IndexOf("FileMeow\\icons", StringComparison.OrdinalIgnoreCase) < 0) current = saved;
+                        }
+                    }
+                    try
+                    {
+                        string savedNow = backup == null ? null : Convert.ToString(backup.GetValue(progId));
+                        bool saveSafe = !string.IsNullOrEmpty(current) && current.IndexOf("FileMeow\\icons", StringComparison.OrdinalIgnoreCase) < 0;
+                        if (backup != null && saveSafe && (string.IsNullOrEmpty(savedNow) || savedNow.StartsWith(target, StringComparison.OrdinalIgnoreCase) || savedNow.IndexOf(@"\Programs\FileMeow\icons\", StringComparison.OrdinalIgnoreCase) >= 0))
+                            backup.SetValue(progId, current, RegistryValueKind.String);
+                        using (RegistryKey icon = hkcu.CreateSubKey(@"Software\Classes\" + progId + @"\DefaultIcon"))
+                            icon.SetValue("", wanted, RegistryValueKind.String);
+                    }
+                    catch (Exception ex) { Program.Log("type icon override " + progId + " failed: " + ex.Message); }
+                }
+            }
+            if (backup != null) backup.Close();
+        }
+
+        private static void RestoreTypeIcons()
+        {
+            try
+            {
+                using (RegistryKey backup = Registry.CurrentUser.OpenSubKey(@"Software\FileMeow\IconBackup"))
+                {
+                    if (backup == null) return;
+                    foreach (string progId in backup.GetValueNames())
+                    {
+                        try
+                        {
+                            string original = Convert.ToString(backup.GetValue(progId));
+                            if (string.IsNullOrEmpty(original) || original.IndexOf("FileMeow\\icons", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                            using (RegistryKey icon = Registry.CurrentUser.CreateSubKey(@"Software\Classes\" + progId + @"\DefaultIcon"))
+                                icon.SetValue("", original, RegistryValueKind.String);
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+
         internal static bool Cleanup(out string error)
         {
             error = null;
@@ -403,6 +645,7 @@ namespace FileMeow.Installer
                 {
                     using (RegistryKey hkcu = Registry.CurrentUser)
                     {
+                        RestoreTypeIcons();
                         CleanLegacyAssociations(hkcu, target);
                         try { hkcu.DeleteSubKeyTree(@"Software\Classes\FileMeow.Native", false); } catch { }
                         try { hkcu.DeleteSubKeyTree(@"Software\Classes\Applications\FileMeow.exe", false); } catch { }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
 using FileMeow.Core;
@@ -9,6 +10,7 @@ namespace FileMeow.Native
 {
     public enum SidebarMode { Explorer, Search, Recent, Favorites, Outline, Settings }
 
+    /// <summary>Top chrome, aligned with the original 1.1.2 titlebar.</summary>
     public sealed class TopBar : DpiControl
     {
         public event Action<string> Command;
@@ -18,7 +20,7 @@ namespace FileMeow.Native
         public TopBar()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Height = 42; BackColor = Palette.Current.BgTop;
+            Height = 44; BackColor = Palette.Current.BgTop;
             try { appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             Palette.Changed += PaletteChanged;
         }
@@ -27,24 +29,32 @@ namespace FileMeow.Native
 
         private Rectangle SearchRect()
         {
-            int w = Math.Min(440, Math.Max(210, Width * 34 / 100));
-            return new Rectangle((Width - w) / 2 - 20, 7, w, 28);
+            int w = Math.Min(420, Math.Max(180, Width * 31 / 100));
+            return new Rectangle((Width - w) / 2, 8, w, 27);
         }
 
         private List<KeyValuePair<string, Rectangle>> Buttons()
         {
             List<KeyValuePair<string, Rectangle>> list = new List<KeyValuePair<string, Rectangle>>();
-            int x = Width - 10;
-            Rectangle close = new Rectangle(x - 42, 0, 42, 42); x -= 43;
-            Rectangle max = new Rectangle(x - 40, 0, 40, 42); x -= 40;
-            Rectangle min = new Rectangle(x - 40, 0, 40, 42); x -= 40;
+            int x = Width - 4;
+            Rectangle close = new Rectangle(x - 40, 7, 40, 30); x -= 40;
+            Rectangle max = new Rectangle(x - 40, 7, 40, 30); x -= 40;
+            Rectangle min = new Rectangle(x - 40, 7, 40, 30); x -= 40;
+            x -= 6; // .win-controls margin-left
             list.Add(new KeyValuePair<string, Rectangle>("min", min));
             list.Add(new KeyValuePair<string, Rectangle>("max", max));
             list.Add(new KeyValuePair<string, Rectangle>("close", close));
-            x -= 10;
-            list.Add(new KeyValuePair<string, Rectangle>("settings", new Rectangle(x - 36, 4, 32, 34))); x -= 36;
-            list.Add(new KeyValuePair<string, Rectangle>("theme", new Rectangle(x - 36, 4, 32, 34)));
+            list.Add(new KeyValuePair<string, Rectangle>("shortcuts", new Rectangle(x - 27, 8, 27, 27))); x -= 29;
+            list.Add(new KeyValuePair<string, Rectangle>("theme", new Rectangle(x - 27, 8, 27, 27))); x -= 29;
+            list.Add(new KeyValuePair<string, Rectangle>("new", new Rectangle(x - 27, 8, 27, 27)));
             return list;
+        }
+
+        public Point NewButtonAnchorScreen()
+        {
+            foreach (KeyValuePair<string, Rectangle> b in Buttons())
+                if (b.Key == "new") return PointToScreen(new Point(b.Value.X, b.Value.Bottom));
+            return PointToScreen(new Point(Width - 190, Height));
         }
 
         private string Hit(Point pt)
@@ -57,36 +67,65 @@ namespace FileMeow.Native
         protected override void OnPaint(PaintEventArgs e)
         {
             Palette p = Palette.Current;
-            Graphics g = UiDpi.BeginPaint(e.Graphics); g.Clear(p.BgTop);
+            Graphics g = UiDpi.BeginPaint(e.Graphics);
+            using (LinearGradientBrush bg = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(1, Width), Height), p.BgElev, p.BgTop, LinearGradientMode.Vertical))
+                g.FillRectangle(bg, 0, 0, Width, Height);
             using (Pen pen = new Pen(p.Border)) g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
-            if (appIcon != null) { try { UiDraw.IconImage(g, appIcon, new Rectangle(14, 9, 24, 24)); } catch { } }
-            UiDraw.Text(g, "FileMeow", UiFonts.Title, p.Text, new Rectangle(46, 0, 100, Height), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            string badge = "NATIVE";
-            Size bs = UiDraw.TextSize(badge, UiFonts.Tiny);
-            Rectangle br = new Rectangle(124, 14, bs.Width + 14, 17);
-            UiDraw.FillRound(g, br, 5, p.BgSell);
-            UiDraw.Text(g, badge, UiFonts.Tiny, p.Accent, br, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            if (appIcon != null) { try { UiDraw.IconImage(g, appIcon, new Rectangle(12, 9, 26, 26)); } catch { } }
+            UiDraw.Text(g, "FileMeow", UiFonts.Title, p.Text, new Rectangle(46, 0, 140, Height), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
 
             Rectangle sr = SearchRect();
-            UiDraw.FillRound(g, sr, 7, hover == "search" ? p.BgHover : p.BgInput);
-            UiDraw.StrokeRound(g, sr, 7, hover == "search" ? p.BorderStrong : p.Border);
-            UiDraw.Icon(g, "\uE721", UiFonts.IconSmall, p.TextMuted, new Rectangle(sr.X + 10, sr.Y, 22, sr.Height), false);
-            UiDraw.Text(g, "搜索文件…", UiFonts.Body, p.TextDim, new Rectangle(sr.X + 34, sr.Y, sr.Width - 108, sr.Height), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            // Ctrl P keycap hint
-            int kx = sr.Right - 62;
-            UiDraw.Text(g, "Ctrl", UiFonts.Tiny, p.TextDim, new Rectangle(kx, sr.Y, 30, sr.Height), TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            Rectangle kp = new Rectangle(kx + 34, sr.Y + 6, 20, 16);
-            UiDraw.FillRound(g, kp, 4, p.BgTop); UiDraw.StrokeRound(g, kp, 4, p.BorderStrong);
-            UiDraw.Text(g, "P", UiFonts.Tiny, p.TextMuted, kp, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            bool searchHover = hover == "search";
+            UiDraw.FillRound(g, sr, 8, p.BgInput);
+            UiDraw.StrokeRound(g, sr, 8, searchHover ? p.AccentSoft : p.Border);
+            FileIcons.Draw(g, "search", searchHover ? p.TextMuted : p.TextDim, new Rectangle(sr.X + 10, sr.Y + (sr.Height - 14) / 2, 14, 14));
+            UiDraw.Text(g, "搜索文件…", UiFonts.Body, searchHover ? p.TextMuted : p.TextDim, new Rectangle(sr.X + 31, sr.Y, Math.Max(20, sr.Width - 40), sr.Height), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
 
             foreach (KeyValuePair<string, Rectangle> b in Buttons())
             {
                 string k = b.Key; Rectangle r = b.Value; bool h = hover == k;
-                if (k == "close" && h) { using (SolidBrush sb = new SolidBrush(p.Danger)) g.FillRectangle(sb, r); }
-                else if (h) UiDraw.FillRound(g, Rectangle.Inflate(r, -3, -5), 6, p.BgHover);
-                string glyph = k == "min" ? "\uE921" : k == "max" ? (FindForm() != null && FindForm().WindowState == FormWindowState.Maximized ? "\uE923" : "\uE922") : k == "close" ? "\uE8BB" : k == "settings" ? "\uE713" : (p.Bg.R < 100 ? "\uE706" : "\uE793");
-                Color col = k == "close" && h ? Color.White : (h ? p.Text : p.TextMuted);
-                UiDraw.Icon(g, glyph, k == "min" || k == "max" || k == "close" ? UiFonts.IconSmall : UiFonts.Icon, col, r);
+                bool win = k == "min" || k == "max" || k == "close";
+                if (k == "close" && h) UiDraw.FillRound(g, r, 5, p.Danger);
+                else if (h) UiDraw.FillRound(g, win ? r : Rectangle.Inflate(r, -1, -1), 5, p.BgActive);
+                Color col = k == "close" && h ? Color.White : (h ? p.Text : (k == "theme" || k == "new" || k == "shortcuts" ? p.TextMuted : p.Text));
+                if (win)
+                {
+                    DrawWindowGlyph(g, k, r, col);
+                }
+                else
+                {
+                    string name = k == "min" ? "close" : k == "new" ? "plus" : k == "theme" ? (p.IsLight ? "sun" : "moon") : "keyboard";
+                    FileIcons.Draw(g, name, col, new Rectangle(r.X + (r.Width - 15) / 2, r.Y + (r.Height - 15) / 2, 15, 15));
+                }
+            }
+        }
+
+        private void DrawWindowGlyph(Graphics g, string key, Rectangle r, Color col)
+        {
+            float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
+            using (Pen pen = new Pen(col, 1.15f))
+            {
+                if (key == "min")
+                {
+                    g.DrawLine(pen, cx - 5f, cy, cx + 5f, cy);
+                }
+                else if (key == "max")
+                {
+                    Form f = FindForm();
+                    bool restored = f != null && f.WindowState == FormWindowState.Maximized;
+                    if (restored)
+                    {
+                        g.DrawRectangle(pen, cx - 3.5f, cy - 5f, 8f, 8f);
+                        g.DrawLine(pen, cx - 5f, cy - 3.5f, cx - 5f, cy + 5f);
+                        g.DrawLine(pen, cx - 5f, cy + 5f, cx + 3.5f, cy + 5f);
+                    }
+                    else g.DrawRectangle(pen, cx - 5f, cy - 5f, 10f, 10f);
+                }
+                else if (key == "close")
+                {
+                    g.DrawLine(pen, cx - 4.5f, cy - 4.5f, cx + 4.5f, cy + 4.5f);
+                    g.DrawLine(pen, cx + 4.5f, cy - 4.5f, cx - 4.5f, cy + 4.5f);
+                }
             }
         }
 
@@ -126,13 +165,21 @@ namespace FileMeow.Native
         private List<KeyValuePair<SidebarMode, Rectangle>> Buttons()
         {
             List<KeyValuePair<SidebarMode, Rectangle>> list = new List<KeyValuePair<SidebarMode, Rectangle>>();
-            for (int i = 0; i < topModes.Length; i++) list.Add(new KeyValuePair<SidebarMode, Rectangle>(topModes[i], new Rectangle(7, 12 + i * 42, 32, 32)));
-            list.Add(new KeyValuePair<SidebarMode, Rectangle>(SidebarMode.Settings, new Rectangle(7, Math.Max(12, Height - 46), 32, 32)));
+            for (int i = 0; i < topModes.Length; i++) list.Add(new KeyValuePair<SidebarMode, Rectangle>(topModes[i], new Rectangle(6, 8 + i * 37, 34, 34)));
+            list.Add(new KeyValuePair<SidebarMode, Rectangle>(SidebarMode.Settings, new Rectangle(6, Math.Max(8, Height - 42), 34, 34)));
             return list;
         }
-        private string Glyph(SidebarMode m)
+        private string IconName(SidebarMode m)
         {
-            switch (m) { case SidebarMode.Explorer: return "\uE8B7"; case SidebarMode.Search: return "\uE721"; case SidebarMode.Recent: return "\uE81C"; case SidebarMode.Favorites: return "\uE734"; case SidebarMode.Outline: return "\uE8FD"; default: return "\uE713"; }
+            switch (m)
+            {
+                case SidebarMode.Explorer: return "files";
+                case SidebarMode.Search: return "search";
+                case SidebarMode.Recent: return "history";
+                case SidebarMode.Favorites: return "star";
+                case SidebarMode.Outline: return "outline";
+                default: return "settings";
+            }
         }
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -141,9 +188,13 @@ namespace FileMeow.Native
             foreach (KeyValuePair<SidebarMode, Rectangle> b in Buttons())
             {
                 Rectangle r = b.Value; bool active = SidebarVisible && ActiveMode == b.Key; bool h = hover == b.Key.ToString();
-                if (active) { UiDraw.FillRound(g, r, 8, p.BgSell); using (SolidBrush sb = new SolidBrush(p.Accent)) g.FillRectangle(sb, 0, r.Y + 7, 3, r.Height - 14); }
+                if (active)
+                {
+                    UiDraw.FillRound(g, r, 8, p.BgSell);
+                    using (SolidBrush sb = new SolidBrush(p.Accent)) g.FillRectangle(sb, 0, r.Y + 7, 2.5f, r.Height - 14);
+                }
                 else if (h) UiDraw.FillRound(g, r, 8, p.BgHover);
-                UiDraw.Icon(g, Glyph(b.Key), UiFonts.IconLarge, active ? p.Accent : (h ? p.Text : p.TextMuted), r);
+                FileIcons.Draw(g, IconName(b.Key), active ? p.Accent : (h ? p.Text : p.TextDim), new Rectangle(r.X + (r.Width - 19) / 2, r.Y + (r.Height - 19) / 2, 19, 19));
             }
         }
         protected override void OnMouseMove(MouseEventArgs e)
@@ -161,87 +212,224 @@ namespace FileMeow.Native
         protected override void Dispose(bool disposing) { if (disposing) Palette.Changed -= PaletteChanged; base.Dispose(disposing); }
     }
 
+    public sealed class BarButton
+    {
+        public string Key; public string Label; public string Icon; public bool Active; public bool Enabled = true;
+        public BarButton(string key, string label, string icon, bool active, bool enabled) { Key = key; Label = label; Icon = icon; Active = active; Enabled = enabled; }
+    }
+
+    /// <summary>Original-style tab strip: file icons + the 104px Preview/Source/Split segment and favorite star.</summary>
     public sealed class TabStrip : DpiControl
     {
         public event Action<TabItem> TabSelected;
         public event Action<TabItem> TabCloseRequested;
-        public event Action NewRequested;
         public event Action<TabItem, Point> ContextRequested;
+        public event Action<string> ModeClicked;
+        public event Action FavoriteClicked;
         public List<TabItem> Tabs = new List<TabItem>();
         public TabItem ActiveTab;
+        public List<BarButton> ModeButtons = new List<BarButton>();
+        public bool Favorite;
+        public bool FavoriteEnabled;
+        public bool PrintEnabled;
+        public event Action PrintClicked;
         private string hoverPart = "";
         private int scrollX = 0;
 
         private sealed class TabRect { public TabItem Tab; public Rectangle Bounds; public Rectangle Close; public Rectangle Hit; public bool Active; }
         private List<TabRect> layout = new List<TabRect>();
-        private Rectangle plusRect;
+        private List<KeyValuePair<BarButton, Rectangle>> modeHits = new List<KeyValuePair<BarButton, Rectangle>>();
+        private Rectangle modeSegRect;
+        private Rectangle favoriteRect;
+        private Rectangle printRect;
+        private const int ModeSegW = 104;
+        private const int RightSectionW = 8 + ModeSegW + 6 + 27 + 2 + 27 + 8;
 
         public TabStrip()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Height = 36; BackColor = Palette.Current.BgPanel;
+            Height = 33; BackColor = Palette.Current.BgTop;
             Palette.Changed += PaletteChanged;
         }
-        private void PaletteChanged(object sender, EventArgs e) { BackColor = Palette.Current.BgPanel; Rebuild(); Invalidate(); }
+        private void PaletteChanged(object sender, EventArgs e) { BackColor = Palette.Current.BgTop; Rebuild(); Invalidate(); }
+
         public void Rebuild()
         {
-            layout.Clear(); int x = 8 - scrollX; int maxX = Width - 44;
+            modeHits.Clear();
+            printRect = new Rectangle(Width - 8 - 27, (Height - 27) / 2, 27, 27);
+            favoriteRect = new Rectangle(printRect.X - 2 - 27, (Height - 27) / 2, 27, 27);
+            modeSegRect = new Rectangle(favoriteRect.X - 6 - ModeSegW, (Height - 28) / 2, ModeSegW, 28);
+            Rectangle inner = new Rectangle(modeSegRect.X + 3, modeSegRect.Y + 3, modeSegRect.Width - 6, modeSegRect.Height - 6);
+            List<BarButton> modes = ModeButtons ?? new List<BarButton>();
+            if (modes.Count == 0)
+            {
+                inner = new Rectangle(inner.X, inner.Y, Math.Max(1, inner.Width), Math.Max(1, inner.Height));
+            }
+            else
+            {
+                for (int i = 0; i < modes.Count; i++)
+                {
+                    int x0 = inner.X + inner.Width * i / modes.Count;
+                    int x1 = inner.X + inner.Width * (i + 1) / modes.Count;
+                    modeHits.Add(new KeyValuePair<BarButton, Rectangle>(modes[i], new Rectangle(x0, inner.Y, Math.Max(1, x1 - x0), inner.Height)));
+                }
+            }
+            int maxX = Math.Max(0, Width - RightSectionW);
+            BuildTabLayout();
+            // Keep the active tab reachable. The original flex strip scrolls
+            // horizontally; the native strip uses the mouse wheel and this
+            // automatic reveal instead of drawing over the fixed right section.
+            TabRect activeRect = null;
+            foreach (TabRect item in layout) if (item.Active) { activeRect = item; break; }
+            if (activeRect != null && maxX > 0)
+            {
+                if (activeRect.Bounds.X < 0) scrollX = Math.Max(0, scrollX + activeRect.Bounds.X);
+                else if (activeRect.Bounds.Right > maxX) scrollX += activeRect.Bounds.Right - maxX;
+            }
+            int maxScroll = Math.Max(0, TabContentWidth() - maxX);
+            scrollX = Math.Max(0, Math.Min(maxScroll, scrollX));
+            BuildTabLayout();
+        }
+        private int TabWidth(TabItem t)
+        {
+            string title = t.DisplayTitle;
+            Font tf = t.IsDirty ? UiFonts.BodyItalic : UiFonts.Body;
+            int tw = UiDraw.TextSize(title, tf).Width;
+            return Math.Max(96, Math.Min(220, tw + 56));
+        }
+        private int TabContentWidth()
+        {
+            int total = 0;
+            foreach (TabItem t in Tabs) total += TabWidth(t);
+            return total;
+        }
+        private void BuildTabLayout()
+        {
+            layout.Clear();
+            // The original .tabs strip is flush with the workspace/rail edge;
+            // there is no artificial left gutter before the first tab.
+            int x = -scrollX;
             foreach (TabItem t in Tabs)
             {
-                string title = t.DisplayTitle + (t.IsDirty ? " ●" : "");
-                int tw = UiDraw.TextSize(title, UiFonts.Body).Width;
-                int w = Math.Max(96, Math.Min(196, tw + 64));
+                int w = TabWidth(t);
                 TabRect r = new TabRect(); r.Tab = t; r.Active = t == ActiveTab;
-                r.Bounds = new Rectangle(x, 0, w, Height - 1); r.Hit = new Rectangle(x, 0, w, Height);
-                r.Close = new Rectangle(x + w - 28, 7, 22, 22);
-                layout.Add(r); x += w + 1;
+                r.Bounds = new Rectangle(x, 0, w, Height); r.Hit = new Rectangle(x, 0, w, Height);
+                r.Close = new Rectangle(x + w - 26, (Height - 18) / 2, 18, 18);
+                layout.Add(r); x += w;
             }
-            plusRect = new Rectangle(Math.Max(8, x + 2), 5, 28, 26);
         }
         protected override void OnResize(EventArgs e) { base.OnResize(e); Rebuild(); }
+        private bool TextMode
+        {
+            get
+            {
+                if (ModeButtons == null || ModeButtons.Count != 3) return false;
+                return ModeButtons[0].Key == "preview" && ModeButtons[1].Key == "source" && ModeButtons[2].Key == "split";
+            }
+        }
         protected override void OnPaint(PaintEventArgs e)
         {
-            Palette p = Palette.Current; Graphics g = UiDpi.BeginPaint(e.Graphics); g.Clear(p.BgPanel);
-            if (layout.Count == 0) { } // Rebuild called by owner
+            Palette p = Palette.Current; Graphics g = UiDpi.BeginPaint(e.Graphics); g.Clear(p.BgTop);
             using (Pen pen = new Pen(p.Border)) g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
-            g.SetClip(new Rectangle(0, 0, Width, Height));
+            // Tabs live in their own scroll/clip region like the original
+            // .tabs flex child; the fixed Preview/Source/Split controls must
+            // never be overdrawn by an overflowing tab.
+            int tabsClipW = TabsClipWidth();
+            g.SetClip(new Rectangle(0, 0, tabsClipW, Height));
             foreach (TabRect r in layout)
             {
-                if (r.Bounds.Right < 0 || r.Bounds.X > Width) continue;
+                if (r.Bounds.Right < 0 || r.Bounds.X > tabsClipW) continue;
                 TabItem t = r.Tab; bool h = hoverPart == "tab:" + t.Key; bool closeH = hoverPart == "close:" + t.Key;
-                Color bg = r.Active ? p.Bg : (h ? p.BgHover : p.BgPanel);
-                using (SolidBrush sb = new SolidBrush(bg)) g.FillRectangle(sb, r.Bounds);
-                if (r.Active) using (SolidBrush sb = new SolidBrush(p.Accent)) g.FillRectangle(sb, r.Bounds.X, Height - 3, r.Bounds.Width, 2);
-                Color accent = FileClassifier.Accent(t.Kind, t.Path ?? t.Title);
-                Rectangle badge = new Rectangle(r.Bounds.X + 10, 9, 26, 18);
-                UiDraw.FillRound(g, badge, 4, UiDraw.Alpha(accent, 34));
-                UiDraw.Text(g, FileClassifier.Badge(t.Kind, t.Path ?? t.Title), UiFonts.Tiny, accent, badge, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-                Rectangle titleRect = new Rectangle(r.Bounds.X + 42, r.Bounds.Y, r.Bounds.Width - 42 - (t.IsDirty && !h ? 28 : 32), r.Bounds.Height);
-                UiDraw.Text(g, t.DisplayTitle, r.Active ? UiFonts.Body : UiFonts.Body, r.Active ? p.Text : p.TextMuted, titleRect, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                if (r.Active) { using (SolidBrush sb = new SolidBrush(p.Bg)) g.FillRectangle(sb, r.Bounds); }
+                else if (h) { using (SolidBrush sb = new SolidBrush(p.BgHover)) g.FillRectangle(sb, r.Bounds); }
+                using (Pen sep = new Pen(r.Active ? p.Border : p.LineSoft))
+                {
+                    sep.Alignment = PenAlignment.Inset;
+                    g.DrawLine(sep, r.Bounds.Right - 1, 0, r.Bounds.Right - 1, Height - 1);
+                }
+                if (r.Active) using (SolidBrush sb = new SolidBrush(p.Accent)) g.FillRectangle(sb, r.Bounds.X, 0, r.Bounds.Width - 1, 2);
+                Color accent = FileVisual.ColorForPath(t.Path ?? t.Title);
+                FileIcons.Draw(g, FileVisual.IconForPath(t.Path ?? t.Title), accent, new Rectangle(r.Bounds.X + 11, (Height - 14) / 2, 14, 14));
+                bool showClose = (r.Active || h) && (!t.IsDirty || h || closeH);
                 if (t.IsDirty && !h && !closeH)
                 {
-                    using (SolidBrush sb = new SolidBrush(p.Amber)) g.FillEllipse(sb, r.Close.X + 7, r.Close.Y + 7, 7, 7);
+                    using (SolidBrush sb = new SolidBrush(p.Amber)) g.FillEllipse(sb, r.Close.X + 5, r.Close.Y + 5, 8, 8);
+                }
+                else if (showClose)
+                {
+                    if (closeH) UiDraw.FillRound(g, r.Close, 4, p.BgActive);
+                    FileIcons.Draw(g, "close", closeH ? p.Text : p.TextDim, new Rectangle(r.Close.X + 3, r.Close.Y + 3, 12, 12));
+                }
+                Rectangle titleRect = new Rectangle(r.Bounds.X + 31, 0, Math.Max(1, r.Bounds.Width - 31 - 30), Height);
+                Color titleColor = r.Active ? p.Text : (h ? p.TextMuted : p.TextDim);
+                UiDraw.Text(g, t.DisplayTitle, t.IsDirty ? UiFonts.BodyItalic : UiFonts.Body, titleColor, titleRect, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            }
+            g.ResetClip();
+
+            // right hand controls: 104px mode segment + favorite star (original style)
+            if (modeSegRect.X > 0)
+            {
+                using (Pen pen = new Pen(p.LineSoft)) g.DrawLine(pen, modeSegRect.X - 8, 0, modeSegRect.X - 8, Height - 1);
+                UiDraw.FillRound(g, modeSegRect, 7, p.IsLight ? p.BgElev : p.BgInput);
+                UiDraw.StrokeRound(g, modeSegRect, 7, p.Border);
+                List<BarButton> modes = ModeButtons ?? new List<BarButton>();
+                if (modes.Count == 0)
+                {
+                    // Preview-only formats show the eye + "Preview" label in the fixed segment.
+                    FileIcons.Draw(g, "eye", ActiveTab == null ? p.TextDim : p.Accent, new Rectangle(modeSegRect.X + 10, modeSegRect.Y + 7, 14, 14));
+                    UiDraw.Text(g, "Preview", UiFonts.Small, ActiveTab == null ? p.TextDim : p.Accent, new Rectangle(modeSegRect.X + 29, modeSegRect.Y + 2, modeSegRect.Width - 34, modeSegRect.Height - 4), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                 }
                 else
                 {
-                    if (closeH) UiDraw.FillRound(g, r.Close, 5, p.BgHover);
-                    UiDraw.Icon(g, "\uE8BB", UiFonts.IconSmall, closeH || r.Active ? p.Text : p.TextDim, r.Close);
+                    for (int i = 0; i < modeHits.Count; i++)
+                    {
+                        BarButton b = modeHits[i].Key; Rectangle r = modeHits[i].Value; bool h = hoverPart == "mode:" + b.Key;
+                        if (b.Active) UiDraw.FillRound(g, Rectangle.Inflate(r, -1, -1), 5, p.BgSell);
+                        else if (h && b.Enabled) UiDraw.FillRound(g, Rectangle.Inflate(r, -1, -1), 5, p.BgHover);
+                        Color col = !b.Enabled ? p.TextFaint : (b.Active ? p.Accent : (h ? p.Text : p.TextDim));
+                        if (TextMode)
+                        {
+                            string icon = b.Key == "preview" ? "eye" : (b.Key == "source" ? "code" : "split");
+                            int size = b.Key == "source" ? 15 : 14;
+                            FileIcons.Draw(g, icon, col, new Rectangle(r.X + (r.Width - size) / 2, r.Y + (r.Height - size) / 2, size, size));
+                        }
+                        else
+                        {
+                            string label = b.Label ?? "";
+                            Size ts = UiDraw.TextSize(label, UiFonts.Small);
+                            int tw = ts.Width;
+                            int total = 14 + (tw > 0 ? 5 + tw : 0);
+                            int sx = r.X + Math.Max(2, (r.Width - total) / 2);
+                            if (b.Key == "preview") FileIcons.Draw(g, "eye", col, new Rectangle(sx, r.Y + (r.Height - 14) / 2, 14, 14));
+                            if (tw > 0) UiDraw.Text(g, label, UiFonts.Small, col, new Rectangle(sx + (b.Key == "preview" ? 19 : 0), r.Y, Math.Max(1, tw + 2), r.Height), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                        }
+                    }
                 }
-                if (r.Hit.Contains(PointToClient(Cursor.Position)) && hoverPart.StartsWith("tab:") && hoverPart != "tab:" + t.Key) { using (SolidBrush sb = new SolidBrush(p.Border)) g.FillRectangle(sb, r.Bounds.Right, 9, 1, Height - 18); }
+
+                bool favHover = hoverPart == "favorite";
+                if (favHover && FavoriteEnabled) UiDraw.FillRound(g, Rectangle.Inflate(favoriteRect, -2, -2), 6, p.BgHover);
+                FileIcons.Draw(g, "star", !FavoriteEnabled ? p.TextFaint : (Favorite ? p.Accent : (favHover ? p.Text : p.TextMuted)), new Rectangle(favoriteRect.X + 6, favoriteRect.Y + 6, 15, 15));
+                bool printHover = hoverPart == "print";
+                if (printHover && PrintEnabled) UiDraw.FillRound(g, Rectangle.Inflate(printRect, -2, -2), 6, p.BgHover);
+                FileIcons.Draw(g, "printer", !PrintEnabled ? p.TextFaint : (printHover ? p.Text : p.TextMuted), new Rectangle(printRect.X + 6, printRect.Y + 6, 15, 15));
             }
-            if (hoverPart == "plus") UiDraw.FillRound(g, plusRect, 6, p.BgHover);
-            UiDraw.Icon(g, "\uE710", UiFonts.Icon, hoverPart == "plus" ? p.Text : p.TextMuted, plusRect);
             g.ResetClip();
+        }
+        private int TabsClipWidth()
+        {
+            return Math.Max(0, modeSegRect.X > 0 ? modeSegRect.X - 8 : Width);
         }
         private string Hit(Point pt, out TabItem closeTab)
         {
             closeTab = null;
-            foreach (TabRect r in layout)
+            if (pt.X >= 0 && pt.X < TabsClipWidth()) foreach (TabRect r in layout)
             {
                 if (r.Close.Contains(pt) && r.Bounds.Contains(pt)) { closeTab = r.Tab; return "close:" + r.Tab.Key; }
                 if (r.Hit.Contains(pt)) return "tab:" + r.Tab.Key;
             }
-            if (plusRect.Contains(pt)) return "plus";
+            foreach (KeyValuePair<BarButton, Rectangle> h in modeHits) if (h.Value.Contains(pt)) return "mode:" + h.Key.Key;
+            if (favoriteRect.Contains(pt)) return "favorite";
+            if (printRect.Contains(pt)) return "print";
             return "";
         }
         protected override void OnMouseMove(MouseEventArgs e)
@@ -256,16 +444,18 @@ namespace FileMeow.Native
             TabItem closeTab; string h = Hit(e.Location, out closeTab);
             if (e.Button == MouseButtons.Middle)
             {
-                foreach (TabRect r in layout) if (r.Hit.Contains(e.Location)) { if (TabCloseRequested != null) TabCloseRequested(r.Tab); return; }
+                if (e.X < TabsClipWidth()) foreach (TabRect r in layout) if (r.Hit.Contains(e.Location)) { if (TabCloseRequested != null) TabCloseRequested(r.Tab); return; }
                 return;
             }
             if (e.Button == MouseButtons.Right)
             {
-                foreach (TabRect r in layout) if (r.Hit.Contains(e.Location)) { if (ContextRequested != null) ContextRequested(r.Tab, PointToScreen(e.Location)); return; }
+                if (e.X < TabsClipWidth()) foreach (TabRect r in layout) if (r.Hit.Contains(e.Location)) { if (ContextRequested != null) ContextRequested(r.Tab, PointToScreen(e.Location)); return; }
                 return;
             }
             if (e.Button != MouseButtons.Left) return;
-            if (h == "plus") { if (NewRequested != null) NewRequested(); return; }
+            if (h == "favorite") { if (FavoriteEnabled && FavoriteClicked != null) FavoriteClicked(); return; }
+            if (h == "print") { if (PrintEnabled && PrintClicked != null) PrintClicked(); return; }
+            if (h.StartsWith("mode:")) { foreach (KeyValuePair<BarButton, Rectangle> m in modeHits) if ("mode:" + m.Key.Key == h) { if (m.Key.Enabled && ModeClicked != null) ModeClicked(m.Key.Key); return; } return; }
             if (closeTab != null) { if (TabCloseRequested != null) TabCloseRequested(closeTab); return; }
             if (h.StartsWith("tab:")) { foreach (TabRect r in layout) if ("tab:" + r.Tab.Key == h) { if (TabSelected != null) TabSelected(r.Tab); return; } }
         }
@@ -273,118 +463,24 @@ namespace FileMeow.Native
         {
             base.OnMouseWheel(e);
             if (layout.Count == 0) return;
-            int content = layout[layout.Count - 1].Bounds.Right + 40;
-            int max = Math.Max(0, content - Width);
+            int max = Math.Max(0, TabContentWidth() - Math.Max(0, Width - RightSectionW));
             scrollX = Math.Max(0, Math.Min(max, scrollX - e.Delta / 2));
             Rebuild(); Invalidate();
         }
         protected override void Dispose(bool disposing) { if (disposing) Palette.Changed -= PaletteChanged; base.Dispose(disposing); }
     }
 
-    public sealed class BarButton
-    {
-        public string Key; public string Label; public string Icon; public bool Active; public bool Enabled = true;
-        public BarButton(string key, string label, string icon, bool active, bool enabled) { Key = key; Label = label; Icon = icon; Active = active; Enabled = enabled; }
-    }
-
-    public sealed class PathToolbar : DpiControl
-    {
-        public event Action<string> ModeClicked;
-        public event Action<string> ActionClicked;
-        public string PathText = "";
-        public List<BarButton> ModeButtons = new List<BarButton>();
-        public List<BarButton> ActionButtons = new List<BarButton>();
-        private string hover = "";
-        private List<KeyValuePair<BarButton, Rectangle>> hits = new List<KeyValuePair<BarButton, Rectangle>>();
-
-        public PathToolbar()
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Height = 38; BackColor = Palette.Current.BgPanel;
-            Palette.Changed += PaletteChanged;
-        }
-        private void PaletteChanged(object sender, EventArgs e) { BackColor = Palette.Current.BgPanel; Invalidate(); }
-        private static string Glyph(string key)
-        {
-            switch (key) { case "save": return "\uE74E"; case "find": return "\uE721"; case "refresh": return "\uE72C"; case "external": return "\uE8A7"; case "favorite": return "\uE734"; case "favorite-on": return "\uE735"; case "zoomfit": return "\uE9A6"; case "zoom1": return "\uE71D"; case "browser": return "\uE774"; case "officeweb": return "\uE774"; default: return ""; }
-        }
-        private int MeasureButton(Graphics g, BarButton b, bool mode)
-        {
-            string glyph = mode ? "" : Glyph(b.Icon);
-            int tw = UiDraw.TextSize(b.Label ?? "", UiFonts.Body).Width;
-            return (glyph.Length > 0 ? 24 : 0) + tw + (mode ? 22 : 18);
-        }
-        private void LayoutButtons(Graphics g)
-        {
-            hits.Clear(); int right = Width - 12;
-            List<BarButton> actions = ActionButtons ?? new List<BarButton>();
-            for (int i = actions.Count - 1; i >= 0; i--)
-            {
-                BarButton b = actions[i]; int w = MeasureButton(g, b, false);
-                if (right - w < 90) break;
-                Rectangle r = new Rectangle(right - w, 5, w, 28); hits.Add(new KeyValuePair<BarButton, Rectangle>(b, r)); right -= w + 4;
-            }
-            right -= 6;
-            List<BarButton> modes = ModeButtons ?? new List<BarButton>();
-            for (int i = modes.Count - 1; i >= 0; i--)
-            {
-                BarButton b = modes[i]; int w = MeasureButton(g, b, true);
-                if (right - w < 48) break;
-                Rectangle r = new Rectangle(right - w, 5, w, 28); hits.Add(new KeyValuePair<BarButton, Rectangle>(b, r)); right -= w + 2;
-            }
-        }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Palette p = Palette.Current; Graphics g = UiDpi.BeginPaint(e.Graphics); g.Clear(p.BgPanel);
-            using (Pen pen = new Pen(p.Border)) g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
-            LayoutButtons(g);
-            int rightLimit = Width - 12; foreach (KeyValuePair<BarButton, Rectangle> h in hits) rightLimit = Math.Min(rightLimit, h.Value.X);
-            Rectangle pathRect = new Rectangle(16, 0, Math.Max(40, rightLimit - 24), Height);
-            string path = string.IsNullOrEmpty(PathText) ? "" : PathText.Replace("/", " › ").Replace("\\", " › ");
-            UiDraw.Text(g, path, UiFonts.Small, p.TextMuted, pathRect, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
-            foreach (KeyValuePair<BarButton, Rectangle> h in hits)
-            {
-                BarButton b = h.Key; Rectangle r = h.Value; bool hovered = hover == b.Key; bool mode = (ModeButtons ?? new List<BarButton>()).Contains(b);
-                if (!b.Enabled) { }
-                else if (b.Active && mode) { UiDraw.FillRound(g, r, 6, p.BgSell); UiDraw.StrokeRound(g, r, 6, p.AccentSoft); }
-                else if (b.Active) { UiDraw.FillRound(g, r, 6, p.BgSell); }
-                else if (hovered) UiDraw.FillRound(g, r, 6, p.BgHover);
-                Color col = !b.Enabled ? p.TextDim : (b.Active ? p.Accent : (hovered ? p.Text : p.TextMuted));
-                int tx = r.X + (mode ? 11 : 8);
-                if (!mode)
-                {
-                    string glyph = Glyph(b.Icon);
-                    if (glyph.Length > 0) { UiDraw.Icon(g, glyph, UiFonts.IconSmall, col, new Rectangle(tx, r.Y, 20, r.Height), false); tx += 22; }
-                }
-                UiDraw.Text(g, b.Label ?? "", UiFonts.Body, col, new Rectangle(tx, r.Y, r.Right - tx - (mode ? 8 : 6), r.Height), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
-            }
-        }
-        private string Hit(Point pt) { foreach (KeyValuePair<BarButton, Rectangle> h in hits) if (h.Value.Contains(pt)) return h.Key.Key; return ""; }
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); string h = Hit(e.Location); if (h != hover) { hover = h; Cursor = h == "" ? Cursors.Default : Cursors.Hand; Invalidate(); } }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = ""; Invalidate(); }
-        protected override void OnMouseDown(MouseEventArgs e)
-        {
-            base.OnMouseDown(e); if (e.Button != MouseButtons.Left) return;
-            foreach (KeyValuePair<BarButton, Rectangle> h in hits) if (h.Value.Contains(e.Location))
-            {
-                if (!h.Key.Enabled) return;
-                bool mode = (ModeButtons ?? new List<BarButton>()).Contains(h.Key);
-                if (mode) { if (ModeClicked != null) ModeClicked(h.Key.Key); }
-                else { if (ActionClicked != null) ActionClicked(h.Key.Key); }
-                return;
-            }
-        }
-        protected override void Dispose(bool disposing) { if (disposing) Palette.Changed -= PaletteChanged; base.Dispose(disposing); }
-    }
-
+    /// <summary>Original-style 25px statusbar; the full file path is the left-hand item.</summary>
     public sealed class StatusBar : DpiControl
     {
-        private string left = "就绪", detail = "", cursor = "", right = "";
+        public event Action PathClicked;
+        private string left = "FileMeow", detail = "", cursor = "", right = "";
         private Color tone = Palette.Current.Green;
+        private Rectangle pathRect;
         public StatusBar()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Height = 26; BackColor = Palette.Current.BgTop;
+            Height = 25; BackColor = Palette.Current.BgTop;
             Palette.Changed += PaletteChanged;
         }
         private void PaletteChanged(object sender, EventArgs e) { BackColor = Palette.Current.BgTop; Invalidate(); }
@@ -398,10 +494,7 @@ namespace FileMeow.Native
         {
             Palette p = Palette.Current; Graphics g = UiDpi.BeginPaint(e.Graphics); g.Clear(p.BgTop);
             using (Pen pen = new Pen(p.Border)) g.DrawLine(pen, 0, 0, Width, 0);
-            using (SolidBrush b = new SolidBrush(tone)) g.FillEllipse(b, 12, Height / 2 - 3, 6, 6);
-            Size ls = UiDraw.TextSize(left, UiFonts.Body);
-            UiDraw.Text(g, left, UiFonts.Body, p.Text, new Rectangle(24, 0, Math.Min(Width / 3, ls.Width + 8), Height), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
-            int rx = Width - 12;
+            int rx = Width - 8;
             Size rs = UiDraw.TextSize(right, UiFonts.Small);
             int rightW = Math.Min(Width / 2, rs.Width + 8);
             UiDraw.Text(g, right, UiFonts.Small, p.TextDim, new Rectangle(rx - rightW, 0, rightW, Height), TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
@@ -409,9 +502,23 @@ namespace FileMeow.Native
             Size cs = UiDraw.TextSize(cursor, UiFonts.Small);
             int cursorW = Math.Min(Width / 3, cs.Width + 8);
             if (cursor.Length > 0) { UiDraw.Text(g, cursor, UiFonts.Small, p.TextDim, new Rectangle(rx - cursorW, 0, cursorW, Height), TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding); rx -= cursorW + 12; }
-            int detailX = Math.Min(Width / 4, ls.Width + 34);
-            int detailW = Math.Max(0, rx - detailX - 12);
-            if (detailW > 20) UiDraw.Text(g, detail, UiFonts.Small, p.TextMuted, new Rectangle(detailX, 0, detailW, Height), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            Size ds = UiDraw.TextSize(detail, UiFonts.Small);
+            int detailW = Math.Min(Math.Max(0, Width / 2), ds.Width + 8);
+            int detailX = Math.Max(80, rx - detailW);
+            if (detailW > 10 && rx > 80) UiDraw.Text(g, detail, UiFonts.Small, p.TextDim, new Rectangle(detailX, 0, rx - detailX, Height), TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            int pathW = Math.Max(24, (detailW > 10 ? detailX : rx) - 16);
+            pathRect = new Rectangle(8, 0, pathW, Height);
+            UiDraw.Text(g, left, UiFonts.Small, p.TextMuted, pathRect, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            Cursor = pathRect.Contains(e.Location) ? Cursors.Hand : Cursors.Default;
+        }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left && pathRect.Contains(e.Location) && PathClicked != null) PathClicked();
         }
         protected override void Dispose(bool disposing) { if (disposing) Palette.Changed -= PaletteChanged; base.Dispose(disposing); }
     }

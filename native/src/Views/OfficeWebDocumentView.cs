@@ -134,11 +134,10 @@ namespace FileMeow.Native
     }
 
     /// <summary>
-    /// Native tab backed by an in-process WebView2.  Word loads the complete
+    /// In-tab WebView2 bridge for the Office trio.  Word loads the complete
     /// GenOffice editor through the ported desktop shim; Excel and PowerPoint
-    /// load FileMeow's original rich preview renderers through office-embed.html.
-    /// Only the Office tab owns a browser control; the rest of the app stays
-    /// native and does not load WebView2.
+    /// use the Node office-host bridge and their original Univer / GenOffice
+    /// editors.  There is no native Office renderer or native fallback mode.
     /// </summary>
     public sealed class OfficeWebDocumentView : DocumentView
     {
@@ -172,7 +171,6 @@ namespace FileMeow.Native
         private readonly Panel failurePanel = new Panel();
         private readonly Label failureTitle = new Label();
         private readonly Label failureDetail = new Label();
-        private readonly Button fallbackButton = new Button();
         private readonly Button retryButton = new Button();
         private readonly JavaScriptSerializer json = new JavaScriptSerializer();
         private readonly string engineKind;
@@ -181,6 +179,8 @@ namespace FileMeow.Native
         private readonly bool fullEditor;
         private readonly string originalPath;
         private CoreWebView2 core;
+        private CoreWebView2Controller controller;
+        private CoreWebView2Environment webEnvironment;
         private bool initRequested;
         private bool disposed;
         private bool ready;
@@ -189,6 +189,8 @@ namespace FileMeow.Native
         private bool saveHookInstalled;
         private bool pollBusy;
         private bool savedHashSyncPending;
+        private bool editorHostRetained;
+        private DateTime printJobWatchUntil = DateTime.MinValue;
         private string savedHash;
         private string lastHash;
         private string errorText = "";
@@ -211,7 +213,7 @@ namespace FileMeow.Native
         {
             get
             {
-                if (failed || errorText.Length > 0) return "WebView2 Office 不可用 · 可切换原生预览";
+                if (failed || errorText.Length > 0) return "WebView2 Office 不可用 · 请查看错误提示";
                 if (!ready) return "WebView2 Office 正在加载…";
                 if (fullEditor)
                 {
@@ -232,7 +234,7 @@ namespace FileMeow.Native
         {
             get
             {
-                if (failed) return "WebView2 不可用 · 可切换原生只读预览";
+                if (failed) return "WebView2 不可用 · 请查看错误提示";
                 if (fullEditor) return "WebView2 · Ctrl+S 保存 · Ctrl+Z/Y 撤销/重做";
                 return "WebView2 富预览 · 只读";
             }
@@ -271,12 +273,6 @@ namespace FileMeow.Native
             failureDetail.AutoSize = false;
             failureDetail.ForeColor = Palette.Current.TextMuted;
             failureDetail.Font = new Font(UiFonts.Family, 9.5f);
-            fallbackButton.Text = "使用原生只读预览";
-            fallbackButton.FlatStyle = FlatStyle.Flat;
-            fallbackButton.BackColor = Palette.Current.Card;
-            fallbackButton.ForeColor = Palette.Current.Text;
-            fallbackButton.FlatAppearance.BorderColor = Palette.Current.Border;
-            fallbackButton.Click += delegate { SwitchToNative(); };
             retryButton.Text = "重试 WebView2";
             retryButton.FlatStyle = FlatStyle.Flat;
             retryButton.BackColor = Palette.Current.Card;
@@ -285,7 +281,6 @@ namespace FileMeow.Native
             retryButton.Click += delegate { RetryWebView(); };
             failurePanel.Controls.Add(failureTitle);
             failurePanel.Controls.Add(failureDetail);
-            failurePanel.Controls.Add(fallbackButton);
             failurePanel.Controls.Add(retryButton);
             failurePanel.Resize += delegate { LayoutFailurePanel(); };
             Controls.Add(failurePanel);
@@ -309,8 +304,7 @@ namespace FileMeow.Native
             failureTitle.Bounds = UiDpi.P(new Rectangle(x + 24, y + 22, cardW - 48, 32));
             failureDetail.Bounds = UiDpi.P(new Rectangle(x + 24, y + 58, cardW - 48, 58));
             int bw = 132;
-            fallbackButton.Bounds = UiDpi.P(new Rectangle(x + 24, y + 132, bw, 32));
-            retryButton.Bounds = UiDpi.P(new Rectangle(x + 24 + bw + 10, y + 132, 112, 32));
+            retryButton.Bounds = UiDpi.P(new Rectangle(x + 24, y + 132, bw, 32));
         }
 
         private void OnPaletteChanged(object sender, EventArgs e)
@@ -320,9 +314,6 @@ namespace FileMeow.Native
             failurePanel.BackColor = Palette.Current.Bg;
             failureTitle.ForeColor = Palette.Current.Text;
             failureDetail.ForeColor = Palette.Current.TextMuted;
-            fallbackButton.BackColor = Palette.Current.Card;
-            fallbackButton.ForeColor = Palette.Current.Text;
-            fallbackButton.FlatAppearance.BorderColor = Palette.Current.Border;
             retryButton.BackColor = Palette.Current.Card;
             retryButton.ForeColor = Palette.Current.Text;
             retryButton.FlatAppearance.BorderColor = Palette.Current.Border;
@@ -340,6 +331,18 @@ namespace FileMeow.Native
                 try { core.ExecuteScriptAsync("window.__officeSetTheme && window.__officeSetTheme('" + theme + "')"); } catch { }
             }
             Invalidate(true);
+        }
+
+        private void OnAcceleratorKeyPressed(object sender, CoreWebView2AcceleratorKeyPressedEventArgs e)
+        {
+            if (disposed || Host == null) return;
+            if (e.KeyEventKind != CoreWebView2KeyEventKind.KeyDown
+                && e.KeyEventKind != CoreWebView2KeyEventKind.SystemKeyDown) return;
+            Keys modifiers = Control.ModifierKeys;
+            if ((modifiers & Keys.Control) != Keys.Control) return;
+            bool shift = (modifiers & Keys.Shift) == Keys.Shift;
+            bool alt = (modifiers & Keys.Alt) == Keys.Alt;
+            if (Host.HandlePreviewShortcut((Keys)e.VirtualKey, shift, alt)) e.Handled = true;
         }
 
         private void EnsureInitialize()
@@ -396,20 +399,30 @@ namespace FileMeow.Native
                     throw lastError ?? new InvalidOperationException("CoreWebView2 初始化失败");
 
                 core = web.CoreWebView2;
+                webEnvironment = env;
                 // WebView2 may be created while WinForms is still using its logical
                 // bounds; pin the rasterization scale to the same device scale so
                 // Office text is rendered at native panel resolution.
                 try
                 {
                     System.Reflection.FieldInfo ctlField = web.GetType().GetField("_coreWebView2Controller", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                    object ctl = ctlField == null ? null : ctlField.GetValue(web);
-                    System.Reflection.PropertyInfo rs = ctl == null ? null : ctl.GetType().GetProperty("RasterizationScale");
-                    if (rs != null && rs.CanWrite) rs.SetValue(ctl, (double)UiDpi.Scale, null);
+                    CoreWebView2Controller ctl = ctlField == null ? null : ctlField.GetValue(web) as CoreWebView2Controller;
+                    controller = ctl;
+                    if (ctl != null)
+                    {
+                        ctl.RasterizationScale = (double)UiDpi.Scale;
+                        ctl.AcceleratorKeyPressed += OnAcceleratorKeyPressed;
+                    }
                 }
                 catch { }
                 bool nodeEditor = fullEditor && engineKind != "word";
                 if (nodeEditor)
                 {
+                    if (!editorHostRetained)
+                    {
+                        OfficeEditHost.RetainEditor();
+                        editorHostRetained = true;
+                    }
                     try { OfficeEditHost.EnsureStarted(); }
                     catch (Exception ex) { Fail("Office 编辑宿主启动失败：" + ex.Message); return; }
                 }
@@ -676,6 +689,16 @@ namespace FileMeow.Native
                     try { SetDirty(OfficeEditHost.GetDirty(pageId)); }
                     catch { /* keep the last known dirty state if the sidecar is busy */ }
                 }
+                if (ready && fullEditor && engineKind != "word"
+                    && printJobWatchUntil > DateTime.UtcNow)
+                {
+                    string printHtml = OfficeEditHost.TakePrintJob(pageId);
+                    if (!string.IsNullOrEmpty(printHtml))
+                    {
+                        printJobWatchUntil = DateTime.MinValue;
+                        if (Host != null) Host.OpenOfficePrintJob(Tab, printHtml);
+                    }
+                }
             }
             catch { /* navigation in flight or editor is swapping DOM */ }
             finally { pollBusy = false; }
@@ -713,19 +736,12 @@ namespace FileMeow.Native
             pollTimer.Stop();
             retryButton.Enabled = core != null;
             failureTitle.Text = "Office WebView2 模块暂时不可用";
-            failureDetail.Text = errorText + "\r\n可以重试，或先使用原生只读预览。";
+            failureDetail.Text = errorText + "\r\n请检查 WebView2 Runtime 与程序资源后重试。";
             try { web.Visible = false; } catch { }
             failurePanel.Visible = true;
             failurePanel.BringToFront();
             LayoutFailurePanel();
             NotifyStateChanged();
-        }
-
-        private void SwitchToNative()
-        {
-            if (Tab == null || Host == null || disposed) return;
-            Tab.PreferNativeOffice = true;
-            Host.SwitchOfficeViewToNative(Tab, "已切换到原生只读预览");
         }
 
         private void RetryWebView()
@@ -763,19 +779,6 @@ namespace FileMeow.Native
                 Fail("重新加载 WebView2 失败：" + ex.Message);
                 return false;
             }
-        }
-
-        public override List<ModeOption> GetModes()
-        {
-            List<ModeOption> modes = new List<ModeOption>();
-            modes.Add(new ModeOption("webview", "WebView"));
-            modes.Add(new ModeOption("native", "原生只读"));
-            return modes;
-        }
-
-        public override void SetMode(string key)
-        {
-            if (key == "native") SwitchToNative();
         }
 
         private string EvalStringSync(string script, int timeoutMs)
@@ -908,8 +911,94 @@ namespace FileMeow.Native
 
         public override void FocusContent()
         {
-            if (failurePanel.Visible) { try { fallbackButton.Focus(); } catch { } }
+            if (failurePanel.Visible) { try { if (retryButton.Enabled) retryButton.Focus(); } catch { } }
             else { try { web.Focus(); } catch { } }
+        }
+
+        /// <summary>Open the system print dialog for the live Office editor page.</summary>
+        public void ShowPrintDialog()
+        {
+            if (disposed || core == null) throw new InvalidOperationException("Office 编辑器尚未准备好打印。");
+            PrepareOfficePrintStyle();
+            string pdfDir = Environment.GetEnvironmentVariable("FILEMEOW_PRINT_PDF_DIR");
+            if (string.IsNullOrEmpty(pdfDir)) pdfDir = Environment.GetEnvironmentVariable("PEEK_PRINT_PDF_DIR");
+            if (!string.IsNullOrEmpty(pdfDir))
+            {
+                // Offline print verification: render this live editor page via
+                // WebView2 instead of blocking the test on a system dialog.
+                Directory.CreateDirectory(pdfDir);
+                CoreWebView2PrintSettings ps = webEnvironment.CreatePrintSettings();
+                ps.ShouldPrintBackgrounds = engineKind != "word";
+                ps.ShouldPrintHeaderAndFooter = false;
+                if (engineKind == "word")
+                {
+                    ps.MarginTop = 0; ps.MarginBottom = 0; ps.MarginLeft = 0; ps.MarginRight = 0;
+                }
+                if (engineKind == "slides" || engineKind == "sheets") ps.Orientation = CoreWebView2PrintOrientation.Landscape;
+                string outPath = Path.Combine(pdfDir, "print-office-" + engineKind + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".pdf");
+                Task<bool> task = core.PrintToPdfAsync(outPath, ps);
+                DateTime until = DateTime.UtcNow.AddSeconds(30);
+                while (!task.IsCompleted && DateTime.UtcNow < until && !disposed) { Application.DoEvents(); Thread.Sleep(20); }
+                if (!task.IsCompleted) throw new TimeoutException("Office 打印输出超时。");
+                if (!task.Result) throw new InvalidOperationException("WebView2 未能输出 Office 打印预览。");
+                RestoreOfficePrintStyle();
+                try { File.WriteAllText(outPath + ".ok", "ok"); } catch { }
+                return;
+            }
+            core.ShowPrintUI(CoreWebView2PrintDialogKind.Browser);
+            // ShowPrintUI may return before the system dialog is dismissed.
+            // Keep the paper layout through the preview snapshot, then put the
+            // normal Word ribbon back so canceling the dialog leaves the editor
+            // exactly as it was.
+            System.Windows.Forms.Timer restoreTimer = new System.Windows.Forms.Timer();
+            restoreTimer.Interval = 6000;
+            restoreTimer.Tick += delegate
+            {
+                restoreTimer.Stop();
+                restoreTimer.Dispose();
+                if (!disposed) RestoreOfficePrintStyle();
+            };
+            restoreTimer.Start();
+        }
+
+        /// <summary>
+        /// Excel and PowerPoint already ship their own paginated print preview
+        /// and options dialog in the renderer.  Triggering their original menu
+        /// command is what the Electron host did; it avoids printing the live
+        /// editor chrome and restores all of the format's own print controls.
+        /// </summary>
+        public bool OpenEditorPrintDialog()
+        {
+            if (disposed || core == null) throw new InvalidOperationException("Office 编辑器尚未准备好打印。");
+            if (engineKind == "word") return false;
+            OfficeEditHost.SendMenuCommand(pageId, engineKind, "print");
+            printJobWatchUntil = DateTime.UtcNow.AddMinutes(30);
+            return true;
+        }
+
+        /// <summary>The Word editor is a full application shell. For its print
+        /// media hide the ribbon and let the document page flow on white paper
+        /// instead of printing the dark editor chrome around it.</summary>
+        private void PrepareOfficePrintStyle()
+        {
+            if (engineKind != "word" || core == null) return;
+            string css =
+                "@page { size: A4; margin: 0; }\n" +
+                "html, body { margin:0 !important; padding:0 !important; background:#fff !important; }\n" +
+                ".ribbon, #fp-office-bar { display:none !important; }\n" +
+                "#root,.app,.app-main,.app-content,.workspace,.editor-area,.editor-scroll { display:block !important; position:static !important; overflow:visible !important; width:auto !important; height:auto !important; min-height:0 !important; margin:0 !important; padding:0 !important; background:#fff !important; color:#111 !important; }\n" +
+                ".doc-zoom,.doc-live,.page-wrap { display:block !important; position:static !important; transform:none !important; zoom:1 !important; overflow:visible !important; width:auto !important; max-width:none !important; height:auto !important; min-height:0 !important; margin:0 !important; padding:0 !important; box-shadow:none !important; }\n" +
+                ".tiptap.doc-page { display:block !important; background:#fff !important; color:#111 !important; box-shadow:none !important; width:auto !important; max-width:none !important; min-height:0 !important; height:auto !important; padding:16mm 18mm !important; margin:0 !important; outline:none !important; caret-color:transparent !important; }\n" +
+                ".tiptap.doc-page * { color:#111 !important; caret-color:transparent !important; }\n" +
+                ".tiptap.doc-page .ProseMirror-selectednode { outline:none !important; }\n";
+            string script = "(function(){var old=document.getElementById('filemeow-print-style');if(old)old.remove();var s=document.createElement('style');s.id='filemeow-print-style';s.textContent=" + json.Serialize(css) + ";document.head.appendChild(s);return 'print-style';})()";
+            try { TestExecute(script, 3000); } catch { }
+        }
+
+        private void RestoreOfficePrintStyle()
+        {
+            if (engineKind != "word" || core == null) return;
+            try { TestExecute("(function(){var old=document.getElementById('filemeow-print-style');if(old)old.remove();return 'restored';})()", 3000); } catch { }
         }
 
         public override void ReloadFromDisk()
@@ -942,11 +1031,17 @@ namespace FileMeow.Native
                 try { pollTimer.Stop(); pollTimer.Dispose(); } catch { }
                 Palette.Changed -= OnPaletteChanged;
                 try { if (core != null) core.WebMessageReceived -= OnWebMessageReceived; } catch { }
+                try { if (controller != null) controller.AcceleratorKeyPressed -= OnAcceleratorKeyPressed; } catch { }
                 if (fullEditor && engineKind != "word")
                 {
                     try { OfficeEditHost.ClosePage(pageId); } catch { }
                 }
                 try { web.Dispose(); } catch { }
+                if (editorHostRetained)
+                {
+                    editorHostRetained = false;
+                    try { OfficeEditHost.ReleaseEditor(); } catch { }
+                }
                 try { failurePanel.Dispose(); } catch { }
             }
             base.Dispose(disposing);

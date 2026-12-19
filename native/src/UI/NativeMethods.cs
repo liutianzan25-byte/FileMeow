@@ -65,18 +65,6 @@ namespace FileMeow.Native
             catch { }
         }
 
-        public static void OpenWithShell(string path)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(path)) return;
-                ProcessStartInfo psi = new ProcessStartInfo(path);
-                psi.UseShellExecute = true;
-                Process.Start(psi);
-            }
-            catch (Exception ex) { MessageBox.Show("无法使用系统默认应用打开：\n" + ex.Message, "FileMeow", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
-        }
-
         public static void OpenUrl(string url)
         {
             try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }

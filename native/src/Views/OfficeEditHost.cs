@@ -24,6 +24,7 @@ namespace FileMeow.Native
         private static StreamWriter logWriter;
         private static int port;
         private static bool stopping;
+        private static int retainedEditors;
 
         private static string HostDir
         {
@@ -232,6 +233,24 @@ namespace FileMeow.Native
             catch { }
         }
 
+        /// <summary>
+        /// Deliver one of the original Electron menu actions to a full editor.
+        /// Excel and PowerPoint carry their own print preview in the renderer;
+        /// the shell only has to ask the same menu channel the old host used.
+        /// </summary>
+        public static void SendMenuCommand(string pageId, string kind, string action)
+        {
+            if (string.IsNullOrEmpty(pageId) || string.IsNullOrEmpty(action)) return;
+            string channel = kind == "slides" ? "slides:menu" : "menu:action";
+            string path = "/api/office/push?page=" + Uri.EscapeDataString(pageId)
+                + "&kind=" + Uri.EscapeDataString(kind ?? "sheets");
+            string body = "{\"channel\":\"" + channel + "\",\"args\":[\"" + action.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"]}";
+            string reply = Request("POST", path, body, 2500);
+            Dictionary<string, object> data = JsonUtil.ParseObject(reply);
+            if (data == null || !JsonUtil.Bool(data, "ok", false))
+                throw new InvalidOperationException("Office 编辑器未接受打印命令");
+        }
+
         public static void SetTheme(string theme)
         {
             try
@@ -240,6 +259,38 @@ namespace FileMeow.Native
                 Request("POST", "/api/office/theme", body, 1500);
             }
             catch { }
+        }
+
+        /// <summary>Count full Excel/PowerPoint editors that need the Node sidecar.</summary>
+        public static void RetainEditor()
+        {
+            lock (Gate) retainedEditors++;
+        }
+
+        /// <summary>
+        /// The sidecar is only useful while at least one full spreadsheet or
+        /// presentation editor is alive.  Closing the last one stops Node and
+        /// its browser-side copy; opening another tab transparently restarts it.
+        /// </summary>
+        public static void ReleaseEditor()
+        {
+            bool stop = false;
+            lock (Gate)
+            {
+                if (retainedEditors > 0) retainedEditors--;
+                stop = retainedEditors == 0 && process != null;
+            }
+            if (stop) Shutdown();
+        }
+
+        /// <summary>Take one print document produced by the original Excel/PowerPoint preview.</summary>
+        public static string TakePrintJob(string pageId)
+        {
+            if (string.IsNullOrEmpty(pageId)) return null;
+            string reply = Request("GET", "/api/office/print-job?page=" + Uri.EscapeDataString(pageId), null, 6000);
+            Dictionary<string, object> data = JsonUtil.ParseObject(reply);
+            if (data == null || !JsonUtil.Bool(data, "ok", false)) return null;
+            return JsonUtil.Str(data, "html", "");
         }
 
         public static bool FetchMedia(string url, out byte[] bytes, out string contentType)

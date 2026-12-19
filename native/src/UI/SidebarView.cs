@@ -173,10 +173,15 @@ namespace FileMeow.Native
             }
             else return;
             Rectangle row = h.Rect;
-            UiMenu.ShowChoices(this, PointToScreen(new Point(row.X + 8, row.Bottom + 2 - AutoScrollPosition.Y)), labels, values, current, delegate(string picked)
+            // Open below the right-hand current value (the original select box
+            // lives there), right-aligned to the row, instead of under the
+            // left-hand label where the menu covered the explanatory text.
+            // AutoScrollPosition is negative, so add it to get viewport Y.
+            Point menuAnchor = PointToScreen(new Point(row.Right, row.Bottom + 2 + AutoScrollPosition.Y));
+            UiMenu.ShowChoices(this, menuAnchor, labels, values, current, delegate(string picked)
             {
                 if (SettingChanged != null) SettingChanged(key, picked);
-            });
+            }, ToolStripDropDownDirection.BelowLeft);
         }
         protected override void Dispose(bool disposing) { if (disposing) Palette.Changed -= PaletteChanged; base.Dispose(disposing); }
     }

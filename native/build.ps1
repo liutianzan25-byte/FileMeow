@@ -73,6 +73,23 @@ if (-not (Test-Path $webViewLoader)) {
   $webViewLoader = Join-Path $root 'webview2\sdk\runtimes\win-x64\native\WebView2Loader.dll'
 }
 Copy-Item -LiteralPath $webViewLoader -Destination (Join-Path $OutDir 'WebView2Loader.dll') -Force
+# Original 1.1.2 SVG icon masks, pre-rendered as white PNGs and tinted by the
+# native drawing code.  Kept outside the source tree's office-module copy.
+$iconAssets = Join-Path $here 'assets\icons'
+if (Test-Path -LiteralPath $iconAssets) {
+  Copy-Item -LiteralPath $iconAssets -Destination (Join-Path $OutDir 'icons') -Recurse -Force
+}
+# Original 1.1.2 Windows file-type icons (word.ico, sheet.ico, slides.ico,
+# markdown.ico, code.ico, ...). The installer registers these distinct
+# DefaultIcons for Explorer; build.ps1 previously copied only the UI masks.
+$typeIcons = Join-Path $root 'icons'
+if (Test-Path -LiteralPath $typeIcons) {
+  $outIcons = Join-Path $OutDir 'icons'
+  New-Item -ItemType Directory -Force -Path $outIcons | Out-Null
+  Get-ChildItem -LiteralPath $typeIcons -Filter '*.ico' -File | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $outIcons $_.Name) -Force
+  }
+}
 if (-not $SkipDocs) {
   foreach ($dir in @('samples', 'templates')) {
     $src = Join-Path $root $dir
@@ -111,7 +128,7 @@ $bytes = ($files | Measure-Object -Property Length -Sum).Sum
 Write-Host ("built: {0} files, {1:N2} MB -> {2}" -f $files.Count, ($bytes / 1MB), (Join-Path $OutDir 'FileMeow.exe'))
 
 $report = [ordered]@{
-  version = '2.0.1'; edition = 'Native'; builtAt = (Get-Date).ToString('o')
+  version = '2.1.0'; edition = 'Native'; builtAt = (Get-Date).ToString('o')
   files = $files.Count; bytes = $bytes
   exeBytes = (Get-Item (Join-Path $OutDir 'FileMeow.exe')).Length
   compiler = (& $csc 2>&1 | Select-Object -First 1)

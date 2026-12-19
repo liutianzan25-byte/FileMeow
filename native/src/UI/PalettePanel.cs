@@ -12,6 +12,7 @@ namespace FileMeow.Native
         public string Subtitle = "";
         public string Tag = "";
         public string Badge = "";
+        public string IconKey = "";
         public string Key = "";
         public Color Accent = Palette.Current.Accent;
     }
@@ -131,9 +132,16 @@ namespace FileMeow.Native
                 {
                     PaletteItem it = filtered[i]; Rectangle r = new Rectangle(8, ListTop + (i - topIndex) * RowH, rowW, RowH);
                     if (i == selected) UiDraw.FillRound(g, new Rectangle(r.X + 2, r.Y + 2, r.Width - 4, r.Height - 4), 6, p.BgSell);
-                    Rectangle badge = new Rectangle(r.X + 12, r.Y + 10, 34, 22);
-                    UiDraw.FillRound(g, badge, 5, UiDraw.Alpha(it.Accent, 36));
-                    UiDraw.Text(g, string.IsNullOrEmpty(it.Badge) ? "›" : it.Badge, UiFonts.Tiny, it.Accent, badge, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                    if (!string.IsNullOrEmpty(it.IconKey))
+                    {
+                        FileIcons.Draw(g, it.IconKey, it.Accent, new Rectangle(r.X + 14, r.Y + 12, 18, 18));
+                    }
+                    else
+                    {
+                        Rectangle badge = new Rectangle(r.X + 12, r.Y + 10, 34, 22);
+                        UiDraw.FillRound(g, badge, 5, UiDraw.Alpha(it.Accent, 36));
+                        UiDraw.Text(g, string.IsNullOrEmpty(it.Badge) ? "›" : it.Badge, UiFonts.Tiny, it.Accent, badge, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                    }
                     int tagW = string.IsNullOrEmpty(it.Tag) ? 0 : Math.Min(160, UiDraw.TextSize(it.Tag, UiFonts.Tiny).Width + 12);
                     if (tagW > 0) UiDraw.Text(g, it.Tag, UiFonts.Tiny, p.TextDim, new Rectangle(r.Right - tagW - 10, r.Y, tagW, r.Height), TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
                     UiDraw.Text(g, it.Title, UiFonts.Body, i == selected ? p.Text : p.Text, new Rectangle(r.X + 54, r.Y + 4, r.Width - 54 - tagW - 14, 19), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);

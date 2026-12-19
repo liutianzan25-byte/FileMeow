@@ -11,6 +11,7 @@ namespace FileMeow.Native
         public string Text = "";
         public string Tag = "";
         public string Badge = "";
+        public string IconKey = "";
         public string Glyph = "";
         public Color Accent = Palette.Current.Accent;
         public bool IsFolder;
@@ -152,12 +153,19 @@ namespace FileMeow.Native
                 if (i == selectedIndex) UiDraw.FillRound(g, new Rectangle(r.X + 4, r.Y + 1, r.Width - 8, r.Height - 2), 6, p.BgSell);
                 else if (i == hoverIndex) UiDraw.FillRound(g, new Rectangle(r.X + 4, r.Y + 1, r.Width - 8, r.Height - 2), 6, p.BgHover);
                 int x = 12 + row.Indent * 13;
+                string iconKey = row.IconKey ?? "";
+                if (row.IsFolder && iconKey.Length == 0) iconKey = row.Expanded ? "folder-open" : "folder";
                 if (row.IsFolder)
                 {
                     UiDraw.Icon(g, row.Expanded ? "\uE70D" : "\uE76C", UiFonts.IconSmall, p.TextDim, new Rectangle(x, r.Y, 16, r.Height), false);
                     x += 16;
                 }
-                if (row.Glyph.Length > 0)
+                if (iconKey.Length > 0)
+                {
+                    FileIcons.Draw(g, iconKey, row.Accent, new Rectangle(x, r.Y + (RowHeight - 16) / 2, 16, 16));
+                    x += 24;
+                }
+                else if (row.Glyph.Length > 0)
                 {
                     UiDraw.Icon(g, row.Glyph, UiFonts.IconSmall, row.Accent, new Rectangle(x, r.Y, 24, r.Height), false);
                     x += 28;

@@ -77,14 +77,13 @@ namespace FileMeow.Native
             using (SolidBrush bg = new SolidBrush(sel ? p.BgSell : p.BgPanel)) g.FillRectangle(bg, eb);
             bool hover = (e.State & DrawItemState.HotLight) == DrawItemState.HotLight;
             if (sel && !list.Focused) { using (SolidBrush bg = new SolidBrush(p.BgPanel)) g.FillRectangle(bg, eb); }
-            Rectangle icon = new Rectangle(eb.X + 10, eb.Y + 6, 34, 20);
-            Color accent = entry.IsDirectory ? p.Amber : p.Accent;
-            UiDraw.FillRound(g, icon, 5, UiDraw.Alpha(accent, 38));
-            UiDraw.Text(g, entry.IsDirectory ? "DIR" : FileClassifier.Badge(FileClassifier.ClassifyByExtension(entry.Name), entry.Name), UiFonts.Tiny, accent, icon, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            Color accent = entry.IsDirectory ? p.Amber : FileVisual.ColorForPath(entry.Name);
+            string iconKey = entry.IsDirectory ? "folder" : FileVisual.IconForPath(entry.Name);
+            FileIcons.Draw(g, iconKey, accent, new Rectangle(eb.X + 12, eb.Y + (eb.Height - 16) / 2, 16, 16));
             string size = entry.IsDirectory ? "文件夹" : UiDraw.FormatBytes(entry.Size);
             Size ss = UiDraw.TextSize(size, UiFonts.Small);
             int sizeW = Math.Max(52, ss.Width + 8);
-            Rectangle nameRect = new Rectangle(eb.X + 52, eb.Y, Math.Max(20, eb.Width - 62 - sizeW), eb.Height);
+            Rectangle nameRect = new Rectangle(eb.X + 38, eb.Y, Math.Max(20, eb.Width - 48 - sizeW), eb.Height);
             UiDraw.Text(g, entry.Name, UiFonts.Body, p.Text, nameRect, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
             UiDraw.Text(g, size, UiFonts.Small, p.TextDim, new Rectangle(eb.Right - sizeW - 6, eb.Y, sizeW, eb.Height), TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
             using (Pen line = new Pen(UiDraw.Mix(p.Border, p.BgPanel, 0.45f))) g.DrawLine(line, eb.X + 10, eb.Bottom - 1, eb.Right - 10, eb.Bottom - 1);
@@ -142,7 +141,7 @@ namespace FileMeow.Native
         private readonly int shownBytes;
 
         public override string StatusDetail { get { return "十六进制  ·  " + UiDraw.FormatBytes(totalBytes) + (shownBytes < totalBytes ? "  ·  仅显示前 " + UiDraw.FormatBytes(shownBytes) : "") + "  ·  只读"; } }
-        public override string CursorDetail { get { return "二进制内容 · 可点击上方「外部打开」交给系统应用"; } }
+        public override string CursorDetail { get { return "二进制内容 · 只读预览"; } }
 
         public BinaryView(TabItem tab, MainForm host)
         {
@@ -206,14 +205,14 @@ namespace FileMeow.Native
         }
     }
 
-    /// <summary>For media files handled by the system codecs. Shows a clean native card and points to the toolbar's external-open action.</summary>
+    /// <summary>For media files handled by the system codecs. Shows a clean native read-only information card.</summary>
     public sealed class MediaView : DocumentView
     {
         private readonly string message;
         public MediaView(TabItem tab, MainForm host)
         {
             Tab = tab; Host = host; BackColor = Palette.Current.Bg;
-            message = "这是一个媒体文件（." + FileClassifier.ExtOf(tab.Path) + "）。\\n\\nFileMeow 原生版不再内置 Chromium 的音频/视频解码器，以保持进程轻量。请点击上方「外部打开」使用系统默认播放器，或按 Ctrl+O 继续浏览其他文件。";
+                message = "这是一个媒体文件（." + FileClassifier.ExtOf(tab.Path) + "）。\n\nFileMeow 原生版不内置 Chromium 的音频/视频解码器，以保持进程轻量。可按 Ctrl+O 继续浏览其他文件。";
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         }
         protected override void OnPaint(PaintEventArgs e)
@@ -225,6 +224,6 @@ namespace FileMeow.Native
             UiDraw.Text(g, "媒体播放已交给系统", UiFonts.Title, p.Text, new Rectangle(card.X + 26, card.Y + 24, card.Width - 52, 28), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             UiDraw.Text(g, message.Replace("\\n", "\n"), UiFonts.Body, p.TextMuted, new Rectangle(card.X + 26, card.Y + 64, card.Width - 52, card.Height - 88), TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
         }
-        public override string StatusDetail { get { return "媒体文件  ·  使用系统默认播放器  ·  不占用常驻解码内存"; } }
+        public override string StatusDetail { get { return "媒体文件  ·  只读预览  ·  不占用常驻解码内存"; } }
     }
 }

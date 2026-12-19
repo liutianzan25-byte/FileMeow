@@ -28,6 +28,8 @@ namespace FileMeow.Native
         {
             if (cmd == "search") OpenPalette("open");
             else if (cmd == "theme") ToggleTheme();
+            else if (cmd == "new") OnNewRequested();
+            else if (cmd == "shortcuts") ShowShortcutsDialog();
             else if (cmd == "settings") ShowSidebar(SidebarMode.Settings);
             else if (cmd == "min") { WindowState = FormWindowState.Minimized; }
             else if (cmd == "max") ToggleMaximize();
@@ -39,6 +41,16 @@ namespace FileMeow.Native
             if (WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
             else { MaximizedBounds = Screen.FromControl(this).WorkingArea; WindowState = FormWindowState.Maximized; }
             if (topBar != null) topBar.Invalidate();
+        }
+
+        private void ShowShortcutsDialog()
+        {
+            using (KeyboardShortcutsDialog dlg = new KeyboardShortcutsDialog())
+            {
+                try { dlg.ShowDialog(this); }
+                catch { }
+            }
+            if (active != null && active.View != null) { try { active.View.FocusContent(); } catch { } }
         }
 
         private void OnRailSelected(SidebarMode mode) { ToggleSidebar(mode); }
@@ -216,7 +228,7 @@ namespace FileMeow.Native
             foreach (RecentEntry re in Store.VisibleRecents(AppStore.NowMs()))
             {
                 CanvasRow row = new CanvasRow(); row.Data = re; row.Text = re.Name; row.Tag = File.Exists(re.Path) ? UiDraw.TimeAgo(re.At, AppStore.NowMs()) : "已删除";
-                FileKind kind = FileClassifier.ClassifyByExtension(re.Path); row.Badge = FileClassifier.Badge(kind, re.Path); row.Accent = File.Exists(re.Path) ? FileClassifier.Accent(kind, re.Path) : Palette.Current.TextDim;
+                row.IconKey = FileVisual.IconForPath(re.Path); row.Accent = File.Exists(re.Path) ? FileVisual.ColorForPath(re.Path) : Palette.Current.TextDim;
                 rows.Add(row);
             }
             return rows;
@@ -228,7 +240,7 @@ namespace FileMeow.Native
             foreach (RecentEntry re in Store.Bookmarks)
             {
                 CanvasRow row = new CanvasRow(); row.Data = re; row.Text = re.Name; row.Tag = File.Exists(re.Path) ? "" : "已删除";
-                FileKind kind = FileClassifier.ClassifyByExtension(re.Path); row.Badge = FileClassifier.Badge(kind, re.Path); row.Accent = FileClassifier.Accent(kind, re.Path);
+                row.IconKey = FileVisual.IconForPath(re.Path); row.Accent = FileVisual.ColorForPath(re.Path);
                 rows.Add(row);
             }
             return rows;
@@ -243,7 +255,7 @@ namespace FileMeow.Native
             foreach (OutlineItem o in outline)
             {
                 CanvasRow row = new CanvasRow(); row.Data = o.Line; row.Text = o.Text; row.Tag = "H" + o.Level; row.Indent = Math.Max(0, o.Level - 1); row.Bold = o.Level <= 2;
-                row.Glyph = ""; row.Badge = ""; row.Accent = o.Level <= 2 ? Palette.Current.Accent : Palette.Current.TextDim;
+                row.Glyph = ""; row.Badge = ""; row.IconKey = ""; row.Accent = o.Level <= 2 ? Palette.Current.Accent : Palette.Current.TextDim;
                 rows.Add(row);
             }
             return rows;
@@ -288,7 +300,7 @@ namespace FileMeow.Native
             {
                 if (count >= 2500) { truncated = true; break; }
                 CanvasRow row = new CanvasRow(); row.Text = Path.GetFileName(f); row.Data = f; row.Indent = depth;
-                FileKind kind = FileClassifier.ClassifyByExtension(f); row.Badge = FileClassifier.Badge(kind, f); row.Accent = FileClassifier.Accent(kind, f); rows.Add(row); count++;
+                row.IconKey = FileVisual.IconForPath(f); row.Accent = FileVisual.ColorForPath(f); rows.Add(row); count++;
             }
         }
 
@@ -348,7 +360,7 @@ namespace FileMeow.Native
             foreach (RecentEntry re in Store.VisibleRecents(now))
             {
                 PaletteItem it = new PaletteItem(); it.Title = re.Name; it.Subtitle = re.Path; it.Tag = UiDraw.TimeAgo(re.At, now); it.Key = re.Path;
-                FileKind kind = FileClassifier.ClassifyByExtension(re.Path); it.Badge = FileClassifier.Badge(kind, re.Path); it.Accent = FileClassifier.Accent(kind, re.Path);
+                it.IconKey = FileVisual.IconForPath(re.Path); it.Accent = FileVisual.ColorForPath(re.Path);
                 items.Add(it); seen.Add(re.Path);
             }
             string root = EffectiveRoot();
@@ -358,7 +370,7 @@ namespace FileMeow.Native
                 {
                     if (seen.Contains(file)) continue;
                     PaletteItem it = new PaletteItem(); it.Title = Path.GetFileName(file); it.Subtitle = file; it.Tag = Path.GetFileName(Path.GetDirectoryName(file)); it.Key = file;
-                    FileKind kind = FileClassifier.ClassifyByExtension(file); it.Badge = FileClassifier.Badge(kind, file); it.Accent = FileClassifier.Accent(kind, file);
+                    it.IconKey = FileVisual.IconForPath(file); it.Accent = FileVisual.ColorForPath(file);
                     items.Add(it); seen.Add(file);
                 }
             }
@@ -367,7 +379,35 @@ namespace FileMeow.Native
 
         private void AddCommandItem(List<PaletteItem> list, string key, string title, string subtitle, string shortcut, string badge)
         {
-            PaletteItem it = new PaletteItem(); it.Key = key; it.Title = title; it.Subtitle = subtitle; it.Tag = shortcut; it.Badge = badge; it.Accent = Palette.Current.Accent; list.Add(it);
+            PaletteItem it = new PaletteItem(); it.Key = key; it.Title = title; it.Subtitle = subtitle; it.Tag = shortcut; it.Badge = badge; it.IconKey = CommandIcon(key); it.Accent = Palette.Current.Accent; list.Add(it);
+        }
+
+        private static string CommandIcon(string key)
+        {
+            switch (key)
+            {
+                case "open-file": return "files";
+                case "open-folder": return "folder";
+                case "quick-open": return "search";
+                case "new-text": return "plus";
+                case "new-md": return "markdown";
+                case "save": case "save-as": return "save";
+                case "print": return "printer";
+                case "find": return "search";
+                case "replace": return "edit";
+                case "toggle-theme": return "moon";
+                case "toggle-sidebar": return "files";
+                case "search-text": return "search";
+                case "outline": return "outline";
+                case "close-tab": return "close";
+                case "refresh": return "refresh";
+                case "release-memory": return "sparkle";
+                case "settings": return "settings";
+                case "update": return "download";
+                case "github": return "link";
+                case "about": return "info";
+                default: return "";
+            }
         }
 
         private List<PaletteItem> BuildCommandItems()
@@ -379,7 +419,8 @@ namespace FileMeow.Native
             AddCommandItem(list, "new-text", "新建文本文件", "新建一个未保存的文本标签", "Ctrl+N", "新");
             AddCommandItem(list, "new-md", "新建 Markdown 文件", "新建并进入 Markdown 源码编辑", "", "MD");
             AddCommandItem(list, "save", "保存当前文件", "使用原子写入并保留原编码", "Ctrl+S", "存");
-            AddCommandItem(list, "save-as", "另存为…", "保存到新的位置", "Ctrl+Shift+S", "存");
+            AddCommandItem(list, "print", "打印当前文件…", "打开原版打印预览并选择打印机", "Ctrl+Alt+P", "印");
+            AddCommandItem(list, "save-as", "另存为…", "保存到新的位置", "", "存");
             AddCommandItem(list, "find", "查找…", "在当前文本中查找", "Ctrl+F", "找");
             AddCommandItem(list, "replace", "查找和替换…", "替换全部匹配项", "Ctrl+H", "换");
             AddCommandItem(list, "toggle-theme", "切换深色 / 浅色主题", "即时切换整个界面与编辑器配色", "Ctrl+Shift+L", "色");
@@ -389,6 +430,11 @@ namespace FileMeow.Native
             AddCommandItem(list, "close-tab", "关闭当前标签页", "有未保存修改时会先询问", "Ctrl+W", "关");
             AddCommandItem(list, "refresh", "重新载入当前文件", "从磁盘刷新预览内容", "", "刷");
             AddCommandItem(list, "release-memory", "释放内存", "回收非活动预览缓存并整理工作集", "", "省");
+            if (active != null && active.View is ImageView)
+            {
+                AddCommandItem(list, "image-fit", "图片：适应窗口", "将当前图片缩放至适合窗口", "", "图");
+                AddCommandItem(list, "image-actual", "图片：原始大小", "按原始像素大小查看当前图片", "", "图");
+            }
             AddCommandItem(list, "settings", "打开设置", "历史记录范围、恢复范围与外观", "", "设");
             AddCommandItem(list, "update", "检查更新（打开 Releases）", AppInfo.ReleasesUrl, "", "更");
             AddCommandItem(list, "github", "打开 GitHub 仓库", AppInfo.RepoUrl, "", "Git");
@@ -438,6 +484,7 @@ namespace FileMeow.Native
                 case "new-md": NewUntitled(FileKind.Markdown); break;
                 case "save": SaveActive(); break;
                 case "save-as": SaveActiveAs(); break;
+                case "print": PrintActive(); break;
                 case "find": ShowFind(false); break;
                 case "replace": ShowFind(true); break;
                 case "toggle-theme": ToggleTheme(); break;
@@ -447,11 +494,13 @@ namespace FileMeow.Native
                 case "close-tab": CloseActiveTab(); break;
                 case "refresh": RefreshActive(); break;
                 case "release-memory": ReleaseMemory(); break;
+                case "image-fit": { ImageView iv = active == null ? null : active.View as ImageView; if (iv != null) { iv.ZoomToFit(); UpdateStatus(); } break; }
+                case "image-actual": { ImageView iv = active == null ? null : active.View as ImageView; if (iv != null) { iv.ZoomActual(); UpdateStatus(); } break; }
                 case "settings": ShowSidebar(SidebarMode.Settings); break;
                 case "update": NativeMethods.OpenUrl(AppInfo.ReleasesUrl); break;
                 case "github": NativeMethods.OpenUrl(AppInfo.RepoUrl); break;
                 case "about":
-                    MessageBox.Show(this, "FileMeow " + AppInfo.Version + " · Native\n\n" + AppInfo.TagLine + "\n\n原生 WinForms 主窗口 + Scintilla 编辑器 + PDFium；Word / Excel / PowerPoint 标签按需使用系统 WebView2（不捆绑 Chromium）。\n只有打开 Office 标签时才启动 WebView2 与 Office 编辑宿主；其余格式保持纯原生。\n\nElectron 1.1.2 备份：GitHub tag v1.1.2-electron-backup\n仓库：" + AppInfo.RepoUrl + "\n\n配置文件：~/.qoder-file-meow/config.json", "关于 FileMeow", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(this, "FileMeow " + AppInfo.Version + " · Native\n\n" + AppInfo.TagLine + "\n\n原生 WinForms 主窗口 + Scintilla 编辑器 + PDFium；Markdown 预览复用 Electron 1.1.2 的原版渲染器。Word / Excel / PowerPoint 统一在标签内使用系统 WebView2 桥接（不捆绑 Chromium），不再提供原生 Office 渲染回退。\n代码、纯文本、PDF、图片与归档保持原生渲染；不启动 Office 编辑宿主。\n\nElectron 1.1.2 备份：GitHub tag v1.1.2-electron-backup\n仓库：" + AppInfo.RepoUrl + "\n\n配置文件：~/.qoder-file-meow/config.json", "关于 FileMeow", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     break;
             }
         }
@@ -461,7 +510,7 @@ namespace FileMeow.Native
             using (OpenFileDialog dlg = new OpenFileDialog())
             {
                 dlg.Title = "打开文件"; dlg.Multiselect = true;
-                dlg.Filter = "所有支持的文件|*.md;*.markdown;*.mdx;*.txt;*.log;*.csv;*.tsv;*.json;*.jsonc;*.json5;*.html;*.htm;*.xml;*.css;*.js;*.mjs;*.ts;*.tsx;*.py;*.rb;*.php;*.java;*.cs;*.c;*.h;*.cpp;*.hpp;*.go;*.rs;*.sql;*.yaml;*.yml;*.toml;*.ini;*.bat;*.cmd;*.ps1;*.sh;*.pdf;*.docx;*.xlsx;*.xlsm;*.ods;*.pptx;*.zip;*.jar;*.tar;*.gz;*.tgz;*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.ico;*.tif;*.tiff;*.webp|所有文件 (*.*)|*.*|Markdown (*.md)|*.md|文本与代码|*.txt;*.json;*.js;*.ts;*.py;*.cs;*.java;*.html;*.css;*.xml|Office 文档|*.docx;*.xlsx;*.pptx;*.ods|PDF 文档|*.pdf|图片|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp|压缩包|*.zip;*.jar;*.tar;*.gz;*.tgz";
+                dlg.Filter = "所有支持的文件|*.md;*.markdown;*.mdx;*.txt;*.log;*.csv;*.tsv;*.json;*.jsonc;*.json5;*.html;*.htm;*.xml;*.css;*.js;*.mjs;*.ts;*.tsx;*.py;*.rb;*.php;*.java;*.cs;*.c;*.h;*.cpp;*.hpp;*.go;*.rs;*.sql;*.yaml;*.yml;*.toml;*.ini;*.bat;*.cmd;*.ps1;*.sh;*.pdf;*.docx;*.xlsx;*.xlsm;*.pptx;*.zip;*.jar;*.tar;*.gz;*.tgz;*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.ico;*.tif;*.tiff;*.webp|所有文件 (*.*)|*.*|Markdown (*.md)|*.md|文本与代码|*.txt;*.json;*.js;*.ts;*.py;*.cs;*.java;*.html;*.css;*.xml|Office 文档|*.docx;*.xlsx;*.xlsm;*.pptx|PDF 文档|*.pdf|图片|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp|压缩包|*.zip;*.jar;*.tar;*.gz;*.tgz";
                 dlg.RestoreDirectory = true;
                 if (!string.IsNullOrEmpty(workspaceRoot) && Directory.Exists(workspaceRoot)) dlg.InitialDirectory = workspaceRoot;
                 else if (active != null && active.Path != null) dlg.InitialDirectory = Path.GetDirectoryName(active.Path);
@@ -609,7 +658,7 @@ namespace FileMeow.Native
             if (tab.IsDirty) { ShowStatusNote("检测到外部修改 · 当前有未保存修改，未自动重载"); return; }
             try
             {
-                if (tab.View is TextDocumentView || tab.View is CsvDocumentView || tab.View is WordView || tab.View is WorkbookView) tab.View.ReloadFromDisk();
+                if (tab.View is TextDocumentView || tab.View is CsvDocumentView || tab.View is OfficeWebDocumentView) tab.View.ReloadFromDisk();
                 else { bool wasActive = active == tab; DisposeView(tab); if (wasActive) { EnsureView(tab); tab.View.Visible = true; tab.View.Bounds = contentHost.ClientRectangle; tab.View.BringToFront(); } }
                 ShowStatusNote("已同步外部修改 · " + DateTime.Now.ToString("HH:mm:ss"));
                 RefreshChrome();
@@ -679,7 +728,7 @@ namespace FileMeow.Native
                             {
                                 string text = line.Trim(); if (text.Length > 150) text = text.Substring(0, 149) + "…";
                                 CanvasRow row = new CanvasRow(); SearchHit hit = new SearchHit(); hit.Path = file; hit.Line = lineNo; row.Data = hit; row.Text = text;
-                                row.Tag = Path.GetFileName(file) + ":" + lineNo; row.Accent = FileClassifier.Accent(kind, file); row.Badge = FileClassifier.Badge(kind, file);
+                                row.Tag = Path.GetFileName(file) + ":" + lineNo; row.Accent = FileVisual.ColorForPath(file); row.IconKey = FileVisual.IconForPath(file);
                                 outcome.Rows.Add(row);
                                 if (outcome.Rows.Count >= maxResults) break;
                             }

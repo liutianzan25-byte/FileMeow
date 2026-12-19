@@ -9,8 +9,9 @@ namespace FileMeow.Native
 {
     public sealed class Palette
     {
-        public Color Bg, BgTop, BgPanel, BgElev, BgInput, BgHover, BgSell, BgActive;
+        public Color Bg, BgTop, BgPanel, BgElev, BgInput, BgHover, BgSell, BgActive, BgRaised, BgOverlay;
         public Color Border, BorderStrong, Text, TextMuted, TextDim, Accent, AccentSoft, AccentText, Danger;
+        public Color Blue, Magenta, Violet, Orange, TextFaint, LineSoft;
         public Color EditorBg, EditorGutter, EditorLineHover, EditorCaret, EditorSel;
         public Color CodeComment, CodeKeyword, CodeString, CodeNumber, CodeType, CodeFunction, CodeOperator, CodeTag, CodeAttr, CodePreprocessor;
         public Color Card, Shadow, Green, Amber;
@@ -22,85 +23,105 @@ namespace FileMeow.Native
 
         public static Palette Dark()
         {
+            // These values mirror the original 1.1.2 CSS variables one-for-one.
+            // Most translucent --hover/--active/--sel layers are precomposited
+            // against --bg because WinForms child controls need opaque colours.
             Palette p = new Palette();
-            p.Bg = Color.FromArgb(12, 15, 20);
-            p.BgTop = Color.FromArgb(13, 17, 23);
-            p.BgPanel = Color.FromArgb(15, 19, 26);
-            p.BgElev = Color.FromArgb(19, 25, 33);
-            p.BgInput = Color.FromArgb(17, 22, 29);
-            p.BgHover = Color.FromArgb(27, 36, 47);
-            p.BgSell = Color.FromArgb(22, 53, 53);
-            p.BgActive = Color.FromArgb(24, 48, 48);
-            p.Border = Color.FromArgb(35, 44, 56);
-            p.BorderStrong = Color.FromArgb(52, 66, 82);
-            p.Text = Color.FromArgb(229, 235, 243);
-            p.TextMuted = Color.FromArgb(151, 164, 181);
-            p.TextDim = Color.FromArgb(104, 119, 137);
-            p.Accent = Color.FromArgb(42, 205, 180);
-            p.AccentSoft = Color.FromArgb(34, 103, 94);
-            p.AccentText = Color.FromArgb(7, 24, 22);
-            p.Danger = Color.FromArgb(243, 101, 101);
-            p.EditorBg = Color.FromArgb(12, 15, 20);
-            p.EditorGutter = Color.FromArgb(13, 17, 23);
-            p.EditorLineHover = Color.FromArgb(18, 25, 33);
-            p.EditorCaret = Color.FromArgb(230, 240, 240);
-            p.EditorSel = Color.FromArgb(37, 83, 80);
-            p.CodeComment = Color.FromArgb(112, 133, 151);
-            p.CodeKeyword = Color.FromArgb(194, 155, 244);
-            p.CodeString = Color.FromArgb(158, 211, 145);
-            p.CodeNumber = Color.FromArgb(240, 171, 111);
-            p.CodeType = Color.FromArgb(112, 200, 226);
-            p.CodeFunction = Color.FromArgb(223, 207, 130);
-            p.CodeOperator = Color.FromArgb(204, 214, 226);
-            p.CodeTag = Color.FromArgb(241, 131, 114);
-            p.CodeAttr = Color.FromArgb(223, 207, 130);
-            p.CodePreprocessor = Color.FromArgb(193, 137, 224);
-            p.Card = Color.FromArgb(18, 24, 32);
+            p.Bg = Color.FromArgb(16, 19, 23);              // --bg #101317
+            p.BgTop = Color.FromArgb(22, 26, 31);           // --surface #161a1f
+            p.BgPanel = Color.FromArgb(22, 26, 31);         // --surface
+            p.BgElev = Color.FromArgb(27, 32, 39);          // --surface-2 #1b2027
+            p.BgRaised = Color.FromArgb(33, 39, 48);        // --raised #212730
+            p.BgOverlay = Color.FromArgb(35, 42, 51);       // --overlay #232a33
+            p.BgInput = Color.FromArgb(11, 13, 16);         // --bg-deep #0b0d10
+            p.BgHover = Color.FromArgb(27, 30, 33);         // --hover on --bg
+            p.BgSell = Color.FromArgb(22, 51, 50);          // --sel on --bg
+            p.BgActive = Color.FromArgb(34, 37, 40);        // --active on --bg
+            p.Border = Color.FromArgb(42, 49, 58);          // --line #2a313a
+            p.BorderStrong = Color.FromArgb(57, 66, 78);    // --line-hard #39424e
+            p.LineSoft = Color.FromArgb(34, 40, 49);        // --line-soft #222831
+            p.Text = Color.FromArgb(232, 236, 242);         // --txt #e8ecf2
+            p.TextMuted = Color.FromArgb(167, 177, 191);    // --txt-2 #a7b1bf
+            p.TextDim = Color.FromArgb(109, 119, 132);      // --txt-3 #6d7784
+            p.TextFaint = Color.FromArgb(77, 85, 97);       // --txt-4 #4d5561
+            p.Accent = Color.FromArgb(56, 217, 192);        // --accent #38d9c0
+            p.AccentSoft = Color.FromArgb(31, 141, 126);    // --accent-dim #1f8d7e
+            p.AccentText = Color.FromArgb(6, 35, 31);       // --accent-ink #06231f
+            p.Danger = Color.FromArgb(242, 104, 95);        // --red #f2685f
+            p.Blue = Color.FromArgb(110, 168, 254);
+            p.Amber = Color.FromArgb(240, 180, 41);
+            p.Magenta = Color.FromArgb(232, 121, 166);
+            p.Green = Color.FromArgb(87, 217, 138);
+            p.Violet = Color.FromArgb(169, 139, 245);
+            p.Orange = Color.FromArgb(242, 136, 75);
+            p.EditorBg = p.Bg;
+            p.EditorGutter = p.BgTop;
+            p.EditorLineHover = Color.FromArgb(24, 28, 33);
+            p.EditorCaret = p.Accent;
+            p.EditorSel = Color.FromArgb(35, 49, 69);       // --sel on editor bg
+            p.CodeComment = p.TextFaint;
+            p.CodeKeyword = p.Magenta;
+            p.CodeString = p.Green;
+            p.CodeNumber = p.Orange;
+            p.CodeType = p.Blue;
+            p.CodeFunction = p.Blue;
+            p.CodeOperator = p.Accent;
+            p.CodeTag = p.Magenta;
+            p.CodeAttr = p.Amber;
+            p.CodePreprocessor = p.Violet;
+            p.Card = p.BgTop;
             p.Shadow = Color.FromArgb(4, 7, 11);
-            p.Green = Color.FromArgb(62, 205, 135);
-            p.Amber = Color.FromArgb(240, 184, 72);
             return p;
         }
 
         public static Palette Light()
         {
+            // html[data-theme="light"] from the original app.css.
             Palette p = new Palette();
-            p.Bg = Color.FromArgb(245, 247, 250);
-            p.BgTop = Color.FromArgb(251, 252, 253);
-            p.BgPanel = Color.FromArgb(250, 251, 253);
-            p.BgElev = Color.FromArgb(255, 255, 255);
-            p.BgInput = Color.FromArgb(242, 245, 248);
-            p.BgHover = Color.FromArgb(233, 239, 244);
-            p.BgSell = Color.FromArgb(220, 244, 239);
-            p.BgActive = Color.FromArgb(224, 245, 240);
-            p.Border = Color.FromArgb(220, 227, 235);
-            p.BorderStrong = Color.FromArgb(196, 207, 219);
-            p.Text = Color.FromArgb(28, 39, 52);
-            p.TextMuted = Color.FromArgb(87, 103, 121);
-            p.TextDim = Color.FromArgb(132, 147, 164);
-            p.Accent = Color.FromArgb(10, 153, 134);
-            p.AccentSoft = Color.FromArgb(96, 190, 178);
-            p.AccentText = Color.FromArgb(255, 255, 255);
-            p.Danger = Color.FromArgb(218, 66, 74);
-            p.EditorBg = Color.FromArgb(252, 253, 254);
-            p.EditorGutter = Color.FromArgb(247, 249, 251);
-            p.EditorLineHover = Color.FromArgb(238, 243, 247);
-            p.EditorCaret = Color.FromArgb(28, 39, 52);
-            p.EditorSel = Color.FromArgb(190, 228, 222);
-            p.CodeComment = Color.FromArgb(105, 125, 143);
-            p.CodeKeyword = Color.FromArgb(132, 70, 176);
-            p.CodeString = Color.FromArgb(46, 126, 83);
-            p.CodeNumber = Color.FromArgb(190, 103, 38);
-            p.CodeType = Color.FromArgb(28, 113, 143);
-            p.CodeFunction = Color.FromArgb(137, 103, 22);
-            p.CodeOperator = Color.FromArgb(64, 79, 96);
-            p.CodeTag = Color.FromArgb(180, 64, 65);
-            p.CodeAttr = Color.FromArgb(137, 103, 22);
-            p.CodePreprocessor = Color.FromArgb(132, 70, 176);
-            p.Card = Color.FromArgb(255, 255, 255);
+            p.Bg = Color.FromArgb(244, 246, 248);           // --bg #f4f6f8
+            p.BgTop = Color.FromArgb(255, 255, 255);        // --surface #ffffff
+            p.BgPanel = Color.FromArgb(255, 255, 255);
+            p.BgElev = Color.FromArgb(247, 249, 251);       // --surface-2 #f7f9fb
+            p.BgRaised = Color.FromArgb(238, 242, 246);     // --raised #eef2f6
+            p.BgOverlay = Color.FromArgb(255, 255, 255);    // --overlay #ffffff
+            p.BgInput = Color.FromArgb(232, 236, 241);      // --bg-deep #e8ecf1
+            p.BgHover = Color.FromArgb(234, 236, 239);      // --hover on --bg
+            p.BgSell = Color.FromArgb(214, 234, 233);       // --sel on --bg
+            p.BgActive = Color.FromArgb(225, 228, 231);     // --active on --bg
+            p.Border = Color.FromArgb(219, 226, 234);       // --line
+            p.BorderStrong = Color.FromArgb(195, 204, 215); // --line-hard
+            p.LineSoft = Color.FromArgb(230, 235, 241);     // --line-soft
+            p.Text = Color.FromArgb(22, 32, 43);            // --txt
+            p.TextMuted = Color.FromArgb(77, 91, 107);      // --txt-2
+            p.TextDim = Color.FromArgb(123, 135, 148);      // --txt-3
+            p.TextFaint = Color.FromArgb(164, 174, 185);    // --txt-4
+            p.Accent = Color.FromArgb(14, 156, 136);        // --accent
+            p.AccentSoft = Color.FromArgb(11, 122, 107);    // --accent-dim
+            p.AccentText = Color.FromArgb(255, 255, 255);   // --accent-ink
+            p.Danger = Color.FromArgb(214, 69, 69);         // --red
+            p.Blue = Color.FromArgb(37, 99, 235);
+            p.Amber = Color.FromArgb(180, 116, 10);
+            p.Magenta = Color.FromArgb(194, 68, 122);
+            p.Green = Color.FromArgb(31, 157, 85);
+            p.Violet = Color.FromArgb(124, 92, 214);
+            p.Orange = Color.FromArgb(209, 102, 42);
+            p.EditorBg = p.Bg;
+            p.EditorGutter = p.BgTop;
+            p.EditorLineHover = Color.FromArgb(234, 237, 240);
+            p.EditorCaret = p.Accent;
+            p.EditorSel = Color.FromArgb(203, 217, 245);    // editor selection on light bg
+            p.CodeComment = p.TextDim;
+            p.CodeKeyword = p.Magenta;
+            p.CodeString = p.Green;
+            p.CodeNumber = p.Orange;
+            p.CodeType = p.Blue;
+            p.CodeFunction = p.Blue;
+            p.CodeOperator = p.Accent;
+            p.CodeTag = p.Magenta;
+            p.CodeAttr = p.Amber;
+            p.CodePreprocessor = p.Violet;
+            p.Card = p.BgTop;
             p.Shadow = Color.FromArgb(200, 207, 217);
-            p.Green = Color.FromArgb(22, 156, 99);
-            p.Amber = Color.FromArgb(186, 126, 20);
             return p;
         }
 
@@ -148,6 +169,7 @@ namespace FileMeow.Native
         }
 
         public static readonly Font Body = new Font(Family, 9F);
+        public static readonly Font BodyItalic = new Font(Family, 9F, FontStyle.Italic);
         public static readonly Font Small = new Font(Family, 8F);
         public static readonly Font Tiny = new Font(Family, 7.5F);
         public static readonly Font Bold = new Font(Family, 9F, FontStyle.Bold);

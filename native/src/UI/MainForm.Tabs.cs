@@ -93,9 +93,6 @@ namespace FileMeow.Native
             {
                 case FileKind.Image:
                 case FileKind.Pdf:
-                case FileKind.Word:
-                case FileKind.Excel:
-                case FileKind.PowerPoint:
                 case FileKind.Archive:
                 case FileKind.Binary:
                     return true;
@@ -134,59 +131,19 @@ namespace FileMeow.Native
                 case FileKind.Binary:
                     if (FileClassifier.IsMedia(tab.Path)) return new MediaView(tab, this);
                     return new BinaryView(tab, this);
-                default: return new ErrorView("原生版暂不支持预览这种格式。请使用上方「外部打开」按钮交给系统默认应用。");
+                default: return new ErrorView("原生版暂不支持预览这种格式。");
             }
         }
 
         private DocumentView CreateOfficeView(TabItem tab)
         {
-            bool autoWeb = !string.Equals(Environment.GetEnvironmentVariable("FILEMEOW_OFFICE_AUTO"), "0", StringComparison.Ordinal);
-            if (autoWeb && !tab.PreferNativeOffice && OfficeWebDocumentView.Supports(tab) && OfficeWebHost.IsAvailable())
-                return new OfficeWebDocumentView(tab, this);
-            return CreateNativeOfficeView(tab);
-        }
-
-        private DocumentView CreateNativeOfficeView(TabItem tab)
-        {
-            switch (tab.Kind)
-            {
-                case FileKind.Word: return new WordView(tab, this);
-                case FileKind.Excel: return new WorkbookView(tab, this);
-                case FileKind.PowerPoint: return new SlidesView(tab, this);
-                default: return new ErrorView("不支持这种 Office 格式。");
-            }
-        }
-
-        internal void SwitchOfficeViewToNative(TabItem tab, string note)
-        {
-            if (tab == null || !tabs.Contains(tab)) return;
-            bool wasActive = active == tab;
-            DisposeView(tab);
-            if (wasActive)
-            {
-                EnsureView(tab);
-                if (tab.View != null)
-                {
-                    tab.View.Bounds = contentHost.ClientRectangle;
-                    tab.View.Visible = true;
-                    tab.View.BringToFront();
-                    try { tab.View.FocusContent(); } catch { }
-                }
-            }
-            RefreshChrome();
-            ShowStatusNote(note);
-        }
-
-        internal void SwitchOfficeViewToWebView(TabItem tab, string note)
-        {
-            if (tab == null || !tabs.Contains(tab)) return;
-            if (!OfficeWebDocumentView.Supports(tab) || !OfficeWebHost.IsAvailable())
-            {
-                ShowStatusNote("当前环境没有可用的系统 WebView2 Runtime");
-                return;
-            }
-            tab.PreferNativeOffice = false;
-            SwitchOfficeViewToNative(tab, note); // re-create the tab view with the preference cleared
+            // The Office trio is always rendered by the in-tab WebView2 bridge.
+            // There is deliberately no native fallback renderer: for a modern
+            // Office format the same bridge either loads its real editor or
+            // shows a retryable WebView error; legacy variants get a clear
+            // unsupported-format card.
+            if (OfficeWebDocumentView.Supports(tab)) return new OfficeWebDocumentView(tab, this);
+            return new ErrorView("这种 Office 格式不支持 WebView2 桥接。\n\n请另存为 .docx、.xlsx、.xlsm 或 .pptx 后再打开。");
         }
 
         internal void MarkSelfWrite(TabItem tab, int milliseconds)
@@ -286,7 +243,7 @@ namespace FileMeow.Native
             entries.Add(new MenuEntry("新建 Markdown 文件", "new-md"));
             entries.Add(new MenuEntry("打开文件…", "open-file"));
             entries.Add(new MenuEntry("选择工作区文件夹…", "open-folder"));
-            Point screen = tabStrip.PointToScreen(new Point(tabStrip.Width - 46, 32));
+            Point screen = topBar.NewButtonAnchorScreen();
             UiMenu.Show(this, screen, entries, OnPaletteCommand);
         }
 
@@ -331,18 +288,7 @@ namespace FileMeow.Native
         {
             TextDocumentView tv = active == null ? null : active.View as TextDocumentView;
             if (tv == null || active.Kind != FileKind.Markdown) return;
-            tv.SetMode(tv.ActiveMode == "split" ? "source" : "split"); BuildBarButtons(); UpdateStatus();
-        }
-
-        private void OnBarActionClicked(string key)
-        {
-            if (key == "save") SaveActive();
-            else if (key == "find") ShowFind(false);
-            else if (key == "refresh") RefreshActive();
-            else if (key == "external") OpenExternalActive();
-            else if (key == "favorite") ToggleFavoriteActive();
-            else if (key == "zoomfit" && active != null && active.View is ImageView) { ((ImageView)active.View).ZoomToFit(); UpdateStatus(); }
-            else if (key == "zoom1" && active != null && active.View is ImageView) { ((ImageView)active.View).ZoomActual(); UpdateStatus(); }
+            tv.SetMode(tv.ActiveMode == "split" ? "preview" : "split"); BuildBarButtons(); UpdateStatus();
         }
 
         private void OnWelcomeCommand(string key)
@@ -360,19 +306,12 @@ namespace FileMeow.Native
             RefreshChrome(); if (sidebarVisible) RefreshSidebar();
         }
 
-        private void OpenExternalActive()
-        {
-            if (active == null || active.Path == null) return;
-            if (!File.Exists(active.Path)) { ShowStatusNote("文件不存在，无法外部打开"); return; }
-            NativeMethods.OpenWithShell(active.Path);
-        }
-
         private void RefreshActive()
         {
             if (active == null) return;
             if (active.IsDirty) { ShowStatusNote("有未保存的修改 — 未重新载入"); return; }
             if (active.View == null) { SelectTab(active); return; }
-            if (active.View is TextDocumentView || active.View is CsvDocumentView || active.View is WordView || active.View is WorkbookView)
+            if (active.View is TextDocumentView || active.View is CsvDocumentView || active.View is OfficeWebDocumentView)
             {
                 try { active.View.ReloadFromDisk(); }
                 catch (Exception ex) { ShowStatusNote("重新载入失败：" + ex.Message); }
@@ -395,7 +334,7 @@ namespace FileMeow.Native
             if (tab.View == null) EnsureView(tab);
             if (tab.View == null) return false;
             if (tab.Path == null) return SaveAsTab(tab);
-            if (!tab.View.CanSave) { MessageBox.Show(this, "此格式为只读预览，不能直接保存。\n可点击上方「外部打开」使用系统应用编辑。", "FileMeow", MessageBoxButtons.OK, MessageBoxIcon.Information); return false; }
+            if (!tab.View.CanSave) { MessageBox.Show(this, "此格式为只读预览，不能直接保存。", "FileMeow", MessageBoxButtons.OK, MessageBoxIcon.Information); return false; }
             try
             {
                 ignoreWatchUntil[tab] = DateTime.UtcNow.AddMilliseconds(8000);
@@ -449,20 +388,12 @@ namespace FileMeow.Native
             }
         }
 
-        public void ShowFindDialog(TextDocumentView view, bool replace)
-        {
-            if (view == null) return;
-            using (FindDialog dlg = new FindDialog(view, replace)) dlg.ShowDialog(this);
-            view.FocusContent();
-        }
-
         private void ShowFind(bool replace)
         {
             TextDocumentView tv = active == null ? null : active.View as TextDocumentView;
             if (tv == null) { ShowStatusNote("当前文件不支持文本查找。"); return; }
-            if (replace && active.Kind == FileKind.Markdown && tv.ActiveMode == "preview") { tv.SetMode("split"); BuildBarButtons(); }
-            using (FindDialog dlg = new FindDialog(tv, replace)) dlg.ShowDialog(this);
-            if (active != null && active.View != null) active.View.FocusContent();
+            tv.ShowFind(replace);
+            BuildBarButtons(); UpdateStatus();
         }
     }
 }

@@ -58,18 +58,6 @@ namespace FileMeow.Native
         private static void Check(bool ok, string name, string detail) { if (ok) Ok(name); else Fail(name, detail ?? ""); }
         private static bool WaitFor(Func<bool> cond, int ms) { DateTime until = DateTime.Now.AddMilliseconds(ms); while (DateTime.Now < until) { Application.DoEvents(); if (cond()) return true; Thread.Sleep(40); } return cond(); }
         private static void Pump(int ms) { DateTime until = DateTime.Now.AddMilliseconds(ms); while (DateTime.Now < until) { Application.DoEvents(); Thread.Sleep(35); } }
-        private static object GetField(object obj, string name)
-        {
-            if (obj == null) return null;
-            System.Reflection.FieldInfo fi = obj.GetType().GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
-            return fi == null ? null : fi.GetValue(obj);
-        }
-        private static bool RtfHas(object owner, string field, string token)
-        {
-            RichTextBox rtb = GetField(owner, field) as RichTextBox;
-            return rtb != null && rtb.Rtf != null && rtb.Rtf.Contains(token);
-        }
-
         [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
         [DllImport("user32.dll")] private static extern uint GetDpiForSystem();
 
@@ -105,7 +93,6 @@ namespace FileMeow.Native
 
         public static int Run(string directory, string repoRoot)
         {
-            Environment.SetEnvironmentVariable("FILEMEOW_OFFICE_AUTO", "0");
             outDir = directory; Directory.CreateDirectory(outDir);
             logPath = Path.Combine(outDir, "ui-test.log"); log = new StringBuilder();
             passed = 0; failed = 0;
@@ -125,14 +112,41 @@ namespace FileMeow.Native
 
                 string samples = Path.Combine(repoRoot, "samples");
                 form.TestOpenFiles(new string[] { Path.Combine(samples, "欢迎使用.md") });
-                Pump(600);
+                WaitFor(delegate { return form.TestActiveText != null && form.TestActiveText.Preview != null && form.TestActiveText.Preview.IsRenderReady; }, 15000);
+                Pump(450);
                 Check(form.TestActiveTitle == "欢迎使用.md" && form.TestActiveMode == "preview", "markdown opens in native preview", form.TestActiveTitle + " / " + form.TestActiveMode);
                 Shot("02-markdown-preview");
-                Check(RtfHas(GetField(form.TestActiveText, "preview"), "box", "\\fs36"), "Markdown preview keeps large H1 fonts after RichEdit handle creation", "RTF does not contain fs36");
+                Check(form.TestActiveText != null && form.TestActiveText.Preview.IsRenderReady && form.TestActiveText.Preview.LastTableCount >= 1,
+                    "Markdown preview uses the original web renderer and lays out tables",
+                    form.TestActiveText == null || form.TestActiveText.Preview == null ? "no preview" : "ready=" + form.TestActiveText.Preview.IsRenderReady + ";tables=" + form.TestActiveText.Preview.LastTableCount + ";error=" + form.TestActiveText.Preview.LastError);
+                string printDir = Path.Combine(outDir, "print-pdf"); Directory.CreateDirectory(printDir);
+                string oldPrintDir = Environment.GetEnvironmentVariable("FILEMEOW_PRINT_PDF_DIR");
+                Environment.SetEnvironmentVariable("FILEMEOW_PRINT_PDF_DIR", printDir);
+                form.TestPrintActive();
+                WaitFor(delegate { return Directory.GetFiles(printDir, "print-html-*.pdf.ok").Length > 0; }, 15000);
+                string[] printedMd = Directory.GetFiles(printDir, "print-html-*.pdf");
+                bool printedMdOk = false;
+                if (printedMd.Length > 0)
+                {
+                    try
+                    {
+                        byte[] head = File.ReadAllBytes(printedMd[0]);
+                        printedMdOk = head.Length > 2000 && System.Text.Encoding.ASCII.GetString(head, 0, 5) == "%PDF-" && File.Exists(printedMd[0] + ".ok");
+                    }
+                    catch { }
+                }
+                Check(printedMdOk, "print preview renders the Markdown document to a real PDF", printedMd.Length == 0 ? "no print PDF" : printedMd[0] + " size=" + new FileInfo(printedMd[0]).Length);
                 form.TestSetMode("source"); Pump(250);
                 Check(form.TestActiveMode == "source", "source mode activates", form.TestActiveMode);
+                WaitFor(delegate { return form.TestActiveText != null && form.TestActiveText.Preview.TestIsSuspended; }, 3000);
+                Check(form.TestActiveText != null && form.TestActiveText.Preview.TestIsSuspended,
+                    "hidden Markdown preview is suspended to release memory",
+                    form.TestActiveText == null ? "no preview" : form.TestActiveText.Preview.TestSuspendTrace);
                 Shot("03-markdown-source");
                 form.TestSetMode("split"); Pump(250);
+                WaitFor(delegate { return form.TestActiveText != null && form.TestActiveText.Preview.IsRenderReady && !form.TestActiveText.Preview.TestIsSuspended; }, 3000);
+                Check(form.TestActiveText != null && form.TestActiveText.Preview.IsRenderReady && !form.TestActiveText.Preview.TestIsSuspended,
+                    "visible Markdown preview resumes after suspension", "");
                 Shot("04-markdown-split");
 
                 form.TestShowSidebar(SidebarMode.Outline); Pump(300);
@@ -142,20 +156,35 @@ namespace FileMeow.Native
                 form.TestShowSidebar(SidebarMode.Explorer); Pump(300);
                 Shot("07-explorer");
 
+                TextDocumentView hiddenMarkdown = form.TestActiveText;
                 form.TestOpenFiles(new string[] { Path.Combine(samples, "统计.py") }); Pump(350);
                 Check(form.TestActiveTitle == "统计.py" && form.TestActiveText != null, "python file opens in Scintilla editor", form.TestActiveTitle);
+                WaitFor(delegate { return hiddenMarkdown != null && hiddenMarkdown.Preview.TestIsSuspended; }, 3000);
+                Check(hiddenMarkdown != null && hiddenMarkdown.Preview.TestIsSuspended,
+                    "switching away from a Markdown tab suspends its preview WebView2",
+                    hiddenMarkdown == null ? "no preview" : hiddenMarkdown.Preview.TestSuspendTrace);
                 Shot("08-python-editor");
 
-                // JSON, CSV, DOCX, XLSX, PPTX, PDF, PNG, ZIP, binary
-                string[] more = new string[] { "数据样本.json", "销售数据.csv", "产品说明.docx", "经营报表.xlsx", "产品演示.pptx", "文档.pdf", "统计.py", "打包样本.zip", "说明.txt" };
+                // JSON, CSV, PDF, ZIP, binary. Office files always use the
+                // WebView2 bridge and are exercised end-to-end by --office-test.
+                string[] more = new string[] { "数据样本.json", "销售数据.csv", "文档.pdf", "统计.py", "打包样本.zip", "说明.txt" };
                 foreach (string n in more)
                 {
                     string p = Path.Combine(samples, n); if (!File.Exists(p)) { Fail("sample exists", p); continue; }
                     form.TestOpenFiles(new string[] { p }); Pump(550);
                     Check(form.TestActiveTitle == n, "open " + n, form.TestActiveTitle);
-                    if (n == "产品说明.docx") Check(RtfHas(form.TestActiveView, "box", "\\fs42"), "Word preview keeps large heading fonts", "RTF does not contain fs42");
                     Shot("file-" + n.Replace('.', '-'));
+                    if (n == "文档.pdf")
+                    {
+                        form.TestPrintActive();
+                        WaitFor(delegate { return Directory.GetFiles(printDir, "print-pdf-*.pdf.ok").Length > 0; }, 20000);
+                        string[] printedPdf = Directory.GetFiles(printDir, "print-pdf-*.pdf");
+                        bool printedPdfOk = false;
+                        if (printedPdf.Length > 0) { try { byte[] head = File.ReadAllBytes(printedPdf[0]); printedPdfOk = head.Length > 2000 && System.Text.Encoding.ASCII.GetString(head, 0, 5) == "%PDF-"; } catch { } }
+                        Check(printedPdfOk, "PDF print job renders pages through the original print.html pipeline", printedPdf.Length == 0 ? "no PDF print output" : printedPdf[0] + " size=" + new FileInfo(printedPdf[0]).Length);
+                    }
                 }
+                if (oldPrintDir == null) Environment.SetEnvironmentVariable("FILEMEOW_PRINT_PDF_DIR", null); else Environment.SetEnvironmentVariable("FILEMEOW_PRINT_PDF_DIR", oldPrintDir);
                 // recent, favorites, search, shortcut
                 form.TestShowSidebar(SidebarMode.Recent); Pump(250); Shot("09-recent");
                 form.TestShowSidebar(SidebarMode.Favorites); Pump(250); Shot("10-favorites");

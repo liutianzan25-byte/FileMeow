@@ -26,7 +26,7 @@ namespace FileMeow.Core
     public static class AppInfo
     {
         public const string Name = "FileMeow";
-        public const string Version = "2.0.1";
+        public const string Version = "2.1.0";
         public const string Edition = "Native";
         public const string TagLine = "原生内核 · 更轻、更快、更省";
         public const int MaxTextBytes = 12 * 1024 * 1024;
@@ -93,6 +93,7 @@ namespace FileMeow.Core
     {
         public string Theme = "dark";
         public int FontSize = 14;
+        public int MdWidth = 1020;
         public int EditorFontSize = 13;
         public bool WordWrap = true;
         public bool ShowHidden = false;
@@ -112,6 +113,7 @@ namespace FileMeow.Core
             if (d == null) return s;
             s.Theme = string.Equals(JsonUtil.Str(d, "theme", "dark"), "light", StringComparison.OrdinalIgnoreCase) ? "light" : "dark";
             s.FontSize = Clamp(JsonUtil.Int(d, "fontSize", 14), 11, 26);
+            s.MdWidth = Clamp(JsonUtil.Int(d, "mdWidth", 1020), 480, 1600);
             s.EditorFontSize = Clamp(JsonUtil.Int(d, "editorFontSize", 13), 10, 28);
             s.WordWrap = JsonUtil.Bool(d, "wordWrap", true);
             s.ShowHidden = JsonUtil.Bool(d, "showHidden", false);
@@ -129,6 +131,7 @@ namespace FileMeow.Core
             Dictionary<string, object> d = new Dictionary<string, object>();
             d["theme"] = Theme;
             d["fontSize"] = FontSize;
+            d["mdWidth"] = MdWidth;
             d["editorFontSize"] = EditorFontSize;
             d["wordWrap"] = WordWrap;
             d["showHidden"] = ShowHidden;
@@ -235,9 +238,9 @@ namespace FileMeow.Core
                 case FileKind.Csv: return ext == "tsv" ? "TSV 表格" : "CSV 表格";
                 case FileKind.Image: return ext.Length > 0 ? ext.ToUpperInvariant() + " 图片" : "图片";
                 case FileKind.Pdf: return "PDF 文档";
-                case FileKind.Word: return "Word 文档 · 只读";
-                case FileKind.Excel: return "Excel 工作簿 · 只读";
-                case FileKind.PowerPoint: return "PowerPoint · 只读";
+                case FileKind.Word: return "Word 文档";
+                case FileKind.Excel: return "Excel 工作簿";
+                case FileKind.PowerPoint: return "PowerPoint 演示文稿";
                 case FileKind.Archive: return "压缩包";
                 case FileKind.Binary: return MediaExts.Contains(ext) ? "媒体文件" : "二进制文件";
                 case FileKind.Unsupported: return "未支持格式";

@@ -85,12 +85,10 @@ namespace FileMeow.Native
                     bool h = hover == "recent:" + re.Path;
                     UiDraw.FillRound(g, r, 9, h ? p.BgHover : p.Card);
                     UiDraw.StrokeRound(g, r, 9, h ? p.BorderStrong : p.Border);
-                    Color ac = FileClassifier.Accent(FileClassifier.ClassifyByExtension(re.Path), re.Path);
-                    Rectangle badge = new Rectangle(r.X + 14, r.Y + 11, 34, 22);
-                    UiDraw.FillRound(g, badge, 5, UiDraw.Alpha(ac, 34));
-                    UiDraw.Text(g, FileClassifier.Badge(FileClassifier.ClassifyByExtension(re.Path), re.Path), UiFonts.Tiny, ac, badge, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-                    UiDraw.Text(g, re.Name, UiFonts.Body, p.Text, new Rectangle(r.X + 60, r.Y + 4, r.Width - 200, 20), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
-                    UiDraw.Text(g, re.Path, UiFonts.Tiny, p.TextDim, new Rectangle(r.X + 60, r.Y + 22, r.Width - 200, 17), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                    Color ac = FileVisual.ColorForPath(re.Path);
+                    FileIcons.Draw(g, FileVisual.IconForPath(re.Path), ac, new Rectangle(r.X + 16, r.Y + 13, 18, 18));
+                    UiDraw.Text(g, re.Name, UiFonts.Body, p.Text, new Rectangle(r.X + 46, r.Y + 4, r.Width - 186, 20), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                    UiDraw.Text(g, re.Path, UiFonts.Tiny, p.TextDim, new Rectangle(r.X + 46, r.Y + 22, r.Width - 186, 17), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
                     UiDraw.Text(g, UiDraw.TimeAgo(re.At, AppStore.NowMs()), UiFonts.Small, p.TextDim, new Rectangle(r.Right - 128, r.Y, 112, r.Height), TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
                     AddRegion(r, re.Path, true);
                     y += 49;

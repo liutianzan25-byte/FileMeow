@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Text;
 using System.Windows.Forms;
 using FileMeow.Core;
 
@@ -159,6 +160,28 @@ namespace FileMeow.Native
                 rows.Add(row);
             }
             return rows;
+        }
+
+        internal string BuildPrintHtml()
+        {
+            List<List<string>> rows = Collect();
+            StringBuilder sb = new StringBuilder("<div class=\"print-table\"><table class=\"grid-table\">");
+            if (rows.Count > 0)
+            {
+                sb.Append("<thead><tr>");
+                foreach (string cell in rows[0]) sb.Append("<th>").Append(System.Net.WebUtility.HtmlEncode(cell ?? "")).Append("</th>");
+                sb.Append("</tr></thead>");
+                sb.Append("<tbody>");
+                for (int r = 1; r < rows.Count; r++)
+                {
+                    sb.Append("<tr>");
+                    foreach (string cell in rows[r]) sb.Append("<td>").Append(System.Net.WebUtility.HtmlEncode(cell ?? "").Replace("\r\n", "<br>").Replace("\n", "<br>")).Append("</td>");
+                    sb.Append("</tr>");
+                }
+                sb.Append("</tbody>");
+            }
+            sb.Append("</table></div>");
+            return sb.ToString();
         }
 
         public override void SaveTo(string path)

@@ -12,7 +12,8 @@ namespace FileMeow.Native
     public sealed class TextDocumentView : DocumentView
     {
         private readonly Scintilla editor = new Scintilla();
-        private readonly MarkdownPreview preview = new MarkdownPreview();
+        private readonly MarkdownPreview preview;
+        private readonly FindWidget findWidget;
         private readonly Timer previewTimer = new Timer();
         private readonly Timer outlineTimer = new Timer();
         private readonly bool markdown;
@@ -22,7 +23,9 @@ namespace FileMeow.Native
         private bool truncated;
         private bool loading;
         private AppSettings settings;
-        private int[] previewTop = new int[1];
+        internal Scintilla Editor { get { return editor; } }
+        internal MarkdownPreview Preview { get { return preview; } }
+        internal FindWidget FindWindow { get { return findWidget; } }
 
         public string EncodingName { get { return encoding == null ? "UTF-8" : encoding.Name; } }
         public long ByteLength { get { return byteLength; } }
@@ -41,6 +44,8 @@ namespace FileMeow.Native
         public TextDocumentView(TabItem tab, MainForm host)
         {
             Tab = tab; Host = host;
+            preview = new MarkdownPreview(this);
+            findWidget = new FindWidget(this);
             markdown = tab.Kind == FileKind.Markdown;
             settings = host.Store.Settings.Clone();
             BackColor = Palette.Current.Bg;
@@ -53,6 +58,8 @@ namespace FileMeow.Native
             preview.Visible = false;
             Controls.Add(preview);
             Controls.Add(editor);
+            findWidget.Visible = false;
+            Controls.Add(findWidget);
             // Force handle creation so native editor settings can be applied before the first paint.
             IntPtr forced = editor.Handle;
             ConfigureEditor();
@@ -86,7 +93,7 @@ namespace FileMeow.Native
         {
             BackColor = Palette.Current.Bg;
             ApplyEditorTheme();
-            if (preview.Visible) EnsurePreview(false);
+            if (preview.Visible) preview.RefreshTheme();
         }
 
         private void ConfigureEditor()
@@ -126,8 +133,10 @@ namespace FileMeow.Native
             editor.Styles[Style.Default].ForeColor = p.Text;
             editor.Styles[Style.Default].BackColor = p.EditorBg;
             editor.Styles[Style.LineNumber].Font = UiFonts.MonoFamily;
-            editor.Styles[Style.LineNumber].Size = Math.Max(8, fontSize - 2);
-            editor.Styles[Style.LineNumber].ForeColor = p.TextDim;
+            // CodeMirror renders gutter numbers at the same 13px editor font
+            // with --txt-4, right-aligned inside the surface-coloured gutter.
+            editor.Styles[Style.LineNumber].Size = fontSize;
+            editor.Styles[Style.LineNumber].ForeColor = p.TextFaint;
             editor.Styles[Style.LineNumber].BackColor = p.EditorGutter;
             editor.Styles[Style.BraceLight].ForeColor = p.Accent;
             editor.Styles[Style.BraceLight].BackColor = p.BgHover;
@@ -158,14 +167,39 @@ namespace FileMeow.Native
             editor.CaretWidth = UiDpi.Px(1);
             try { editor.SetSelectionBackColor(true, p.EditorSel); editor.SetSelectionForeColor(false, p.Text); } catch { }
             editor.Margins[0].Type = MarginType.Number;
-            editor.Margins[0].Width = UiDpi.Px(Math.Max(42, (int)(32 + Math.Log10(Math.Max(10, editor.Lines.Count)) * 9)));
             editor.Margins[0].BackColor = p.EditorGutter;
             editor.Margins[0].Sensitive = false;
-            editor.Margins[1].Width = 0;
+            UpdateLineNumberMargins();
+            // CodeMirror's 13px / 1.65 line box is ~21.5 logical pixels; the
+            // native Scintilla face is 13.3px, so add the remaining leading
+            // symmetrically. This also aligns gutter baselines with code lines.
+            editor.ExtraAscent = UiDpi.Px(5);
+            editor.ExtraDescent = -UiDpi.Px(1);
             editor.WrapMode = settings.WordWrap ? WrapMode.Word : WrapMode.None;
             editor.UseTabs = false;
             editor.TabWidth = Math.Max(1, settings.TabSize);
             editor.IndentWidth = Math.Max(1, settings.TabSize);
+        }
+
+        private void UpdateLineNumberMargins()
+        {
+            Palette p = Palette.Current;
+            int digits = Math.Max(1, editor.Lines.Count.ToString().Length);
+            // Reference 93-line document: original CodeMirror gutter is 39px of
+            // surface + a 1px --line-soft border. Scintilla reserves ~2px inside
+            // the numeric margin, so 32px + 7px filler + 1px border matches the
+            // original number right edge and the text left edge.
+            int numberWidth = Math.Max(25, 32 + (digits - 2) * 7);
+            int w0 = UiDpi.Px(numberWidth);
+            if (editor.Margins[0].Width != w0) editor.Margins[0].Width = w0;
+            editor.Margins[1].Type = MarginType.Color;
+            editor.Margins[1].Width = UiDpi.Px(7);
+            editor.Margins[1].BackColor = p.EditorGutter;
+            editor.Margins[2].Type = MarginType.Color;
+            editor.Margins[2].Width = UiDpi.Px(1);
+            editor.Margins[2].BackColor = p.LineSoft;
+            editor.Margins[3].Width = 0;
+            editor.Margins[4].Width = 0;
         }
 
         private void St(int style, Color foreground, Color background, bool bold, bool italic)
@@ -417,6 +451,7 @@ namespace FileMeow.Native
             editor.SetSelection(0, 0);
             editor.GotoPosition(0);
             loading = false;
+            UpdateLineNumberMargins();
             SetDirty(false);
         }
 
@@ -430,6 +465,8 @@ namespace FileMeow.Native
         private void EditorTextChanged(object sender, EventArgs e)
         {
             if (loading) return;
+            UpdateLineNumberMargins();
+            findWidget.RefreshAfterEditorChange();
             if (markdown)
             {
                 if (mode == "split") { previewTimer.Stop(); previewTimer.Start(); }
@@ -448,6 +485,7 @@ namespace FileMeow.Native
             if (!markdown)
             {
                 editor.Visible = true; preview.Visible = false;
+                findWidget.SetAreaVisible(true);
                 LayoutModes();
                 return;
             }
@@ -455,6 +493,7 @@ namespace FileMeow.Native
             bool showPreview = mode == "preview" || mode == "split";
             editor.Visible = showEditor;
             preview.Visible = showPreview;
+            findWidget.SetAreaVisible(showEditor);
             LayoutModes();
             Invalidate();
         }
@@ -463,9 +502,11 @@ namespace FileMeow.Native
         {
             if (markdown && mode == "split")
             {
-                int half = Math.Max(80, Width / 2);
-                editor.Bounds = UiDpi.P(new Rectangle(0, 0, half - 1, Height));
-                preview.Bounds = new Rectangle(half + 1, 0, Math.Max(0, Width - half - 1), Height);
+                // Original 1.1.2 lays out split mode as preview-left (54%) and
+                // source-right (46%, --split-w: 46%).
+                int previewW = Math.Max(80, (int)Math.Round(Width * 0.54));
+                preview.Bounds = new Rectangle(0, 0, previewW, Height);
+                editor.Bounds = UiDpi.P(new Rectangle(previewW, 0, Math.Max(0, Width - previewW), Height));
             }
             else if (markdown && mode == "preview")
             {
@@ -477,12 +518,24 @@ namespace FileMeow.Native
                 editor.Bounds = UiDpi.P(new Rectangle(0, 0, Width, Height));
                 preview.Bounds = new Rectangle(0, 0, Width, Height);
             }
+            LayoutFindWidget();
+        }
+
+        internal void LayoutFindWidget()
+        {
+            if (findWidget == null) return;
+            // In both source-only and split modes the source pane ends at the
+            // right edge of the workspace, so the widget stays 18px inset there.
+            int w = Math.Min(402, Math.Max(180, Width - 36));
+            int h = findWidget.IsReplaceMode ? 70 : 40;
+            findWidget.Bounds = new Rectangle(Math.Max(0, Width - w - 18), 8, w, h);
         }
 
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
             LayoutModes();
+            LayoutFindWidget();
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -490,9 +543,9 @@ namespace FileMeow.Native
             base.OnPaint(e);
             if (markdown && mode == "split")
             {
-                int x = Width / 2;
+                int x = Math.Max(80, (int)Math.Round(Width * 0.54));
                 Graphics g = UiDpi.BeginPaint(e.Graphics);
-                using (Pen pen = new Pen(Palette.Current.Border)) g.DrawLine(pen, x, 0, x, Height);
+                using (Pen pen = new Pen(Palette.Current.LineSoft)) g.DrawLine(pen, x, 0, x, Height);
             }
         }
 
@@ -512,7 +565,10 @@ namespace FileMeow.Native
             if (key != "preview" && key != "source" && key != "split") return;
             if (mode == key) return;
             mode = key;
-            if (mode != "source") EnsurePreview(false);
+            // The preview WebView keeps its own scroll position; a re-render on
+            // returning from source/split preserves the reader's place while
+            // picking up any edits made in the meantime.
+            if (mode != "source") EnsurePreview(true);
             ApplyModesVisibility();
             if (mode != "preview") editor.Focus();
         }
@@ -548,7 +604,7 @@ namespace FileMeow.Native
             settings = Host.Store.Settings.Clone();
             ApplyEditorTheme();
             MarkdownPreview pv = preview;
-            if (markdown && pv.Visible) EnsurePreview(false);
+            if (markdown && pv.Visible) EnsurePreview(true);
             LayoutModes();
         }
 
@@ -556,13 +612,13 @@ namespace FileMeow.Native
         {
             BackColor = Palette.Current.Bg;
             ApplyEditorTheme();
-            if (markdown && preview.Visible) EnsurePreview(true);
+            if (markdown && preview.Visible) preview.RefreshTheme();
             Invalidate(true);
         }
 
         public override void FocusContent()
         {
-            if (markdown && mode == "preview") { preview.Focus(); } else { editor.Focus(); }
+            if (markdown && mode == "preview") { preview.FocusContent(); } else { editor.Focus(); }
         }
 
         public override string GetOutlineText() { return markdown ? editor.GetTextRange(0, editor.TextLength) : ""; }
@@ -658,8 +714,29 @@ namespace FileMeow.Native
 
         public void ShowFind(bool replace)
         {
-            if (markdown && mode == "preview") SetMode("split");
-            if (Host != null) Host.ShowFindDialog(this, replace);
+            // Original 1.1.2: Ctrl+F / Ctrl+H from preview switches to the
+            // source mode first, then opens the in-editor floating widget.
+            if (markdown && mode == "preview") SetMode("source");
+            findWidget.Open(replace);
+        }
+
+        internal void OnFindClosed()
+        {
+            if (markdown && mode == "preview") { preview.FocusContent(); return; }
+            try { editor.Focus(); } catch { }
+        }
+
+        internal void ApplyMarkdownFromPreview(string next)
+        {
+            if (!markdown || next == null) return;
+            loading = true;
+            bool wasReadOnly = editor.ReadOnly;
+            editor.ReadOnly = false;
+            editor.Text = next;
+            editor.ReadOnly = wasReadOnly;
+            loading = false;
+            SetDirty(true);
+            NotifyOutlineChanged();
         }
 
         public bool FormatJson(out string error)
@@ -678,6 +755,14 @@ namespace FileMeow.Native
                 return true;
             }
             catch (Exception ex) { error = ex.Message; return false; }
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (preview == null) return;
+            if (!Visible) preview.SuspendForBackground();
+            else if (preview.Visible) preview.ResumeForVisible();
         }
 
         protected override void Dispose(bool disposing)

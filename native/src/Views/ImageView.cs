@@ -49,7 +49,7 @@ namespace FileMeow.Native
             catch
             {
                 if (imageStream != null) imageStream.Dispose();
-                throw new InvalidDataException("当前原生图像解码器无法读取此图片（可能是 WebP / AVIF 等较新的格式）。请点击上方「外部打开」使用系统默认应用。");
+                throw new InvalidDataException("当前原生图像解码器无法读取此图片（可能是 WebP / AVIF 等较新的格式）。");
             }
             Palette.Changed += PaletteChanged;
         }

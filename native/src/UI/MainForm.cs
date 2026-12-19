@@ -35,7 +35,6 @@ namespace FileMeow.Native
         private ActivityRail rail;
         private SidebarView sidebar;
         private TabStrip tabStrip;
-        private PathToolbar pathBar;
         private StatusBar statusBar;
         private WelcomeView welcome;
         private PalettePanel palette;
@@ -90,8 +89,8 @@ namespace FileMeow.Native
             int initialH = Math.Min(880, Math.Max(480, UiDpi.Lp(wa.Height) - 16));
             Size = UiDpi.P(new Size(initialW, initialH));
             MinimumSize = UiDpi.P(new Size(Math.Min(900, initialW), Math.Min(560, initialH)));
-            Padding = UiDpi.P(new Padding(6));
-            BackColor = Palette.Current.BorderStrong;
+            Padding = new Padding(0);
+            BackColor = Palette.Current.Bg;
             Font = UiFonts.Body;
             AutoScaleMode = AutoScaleMode.None;
             DoubleBuffered = true;
@@ -114,10 +113,12 @@ namespace FileMeow.Native
             sidebar.SettingChanged += OnSettingChanged; sidebar.SettingsAction += OnSettingsAction;
             surface.Controls.Add(sidebar);
             tabStrip = new TabStrip(); tabStrip.TabSelected += OnTabSelected; tabStrip.TabCloseRequested += OnTabCloseRequested;
-            tabStrip.NewRequested += OnNewRequested; tabStrip.ContextRequested += OnTabContextRequested; surface.Controls.Add(tabStrip);
-            pathBar = new PathToolbar(); pathBar.ModeClicked += OnModeClicked; pathBar.ActionClicked += OnBarActionClicked; surface.Controls.Add(pathBar);
+            tabStrip.ModeClicked += OnModeClicked; tabStrip.FavoriteClicked += ToggleFavoriteActive;
+            tabStrip.PrintClicked += PrintActive;
+            tabStrip.ContextRequested += OnTabContextRequested; surface.Controls.Add(tabStrip);
             contentHost = new DoubleBufferedPanel(); contentHost.BackColor = p.Bg; contentHost.Resize += delegate { FitContentViews(); }; surface.Controls.Add(contentHost);
             statusBar = new StatusBar(); surface.Controls.Add(statusBar);
+            statusBar.PathClicked += delegate { if (active != null && active.Path != null && ClipboardUtil.TrySetText(active.Path)) ShowStatusNote("已复制完整路径"); };
             welcome = new WelcomeView(); welcome.Store = Store; welcome.Visible = false; welcome.OpenPath += delegate(string path) { OpenFiles(new string[] { path }, true); };
             welcome.Command += OnWelcomeCommand; contentHost.Controls.Add(welcome);
             palette = new PalettePanel(); palette.Visible = false; palette.Chosen += OnPaletteChosen; palette.Cancelled += HidePalette; surface.Controls.Add(palette);
@@ -146,15 +147,14 @@ namespace FileMeow.Native
         {
             if (surface == null) return;
             Palette p = Palette.Current;
-            BackColor = p.BorderStrong; surface.BackColor = p.Bg; contentHost.BackColor = p.Bg;
+            BackColor = p.Bg; surface.BackColor = p.Bg; contentHost.BackColor = p.Bg;
             ApplyWindowChrome(); NativeMethods.ApplyScrollbars(this); Invalidate(true); LayoutChildren(); UpdateMemory(); UpdateStatus();
         }
 
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            int pad = WindowState == FormWindowState.Maximized ? 0 : UiDpi.Px(6);
-            if (Padding.Left != pad) Padding = new Padding(pad);
+            if (Padding.Left != 0) Padding = new Padding(0);
             LayoutChildren();
         }
 
@@ -169,7 +169,7 @@ namespace FileMeow.Native
             if (surface == null || topBar == null) return;
             int w = surface.ClientSize.Width, h = surface.ClientSize.Height;
             if (w <= 0 || h <= 0) return;
-            const int topH = 42, railW = 46, sidebarW = 286, statusH = 26;
+            const int topH = 44, railW = 46, sidebarW = 280, statusH = 25;
             topBar.Bounds = new Rectangle(0, 0, w, topH);
             statusBar.Bounds = new Rectangle(0, h - statusH, w, statusH);
             int bodyH = Math.Max(0, h - topH - statusH);
@@ -177,11 +177,9 @@ namespace FileMeow.Native
             if (sidebarVisible) { sidebar.Visible = true; sidebar.Bounds = new Rectangle(railW, topH, sidebarW, bodyH); }
             else sidebar.Visible = false;
             int cx = railW + (sidebarVisible ? sidebarW : 0); int cw = Math.Max(0, w - cx);
-            int tabH = tabs.Count > 0 ? 36 : 0;
-            int pathH = active != null ? 38 : 0;
+            int tabH = tabs.Count > 0 ? 33 : 0;
             tabStrip.Visible = tabH > 0; tabStrip.Bounds = new Rectangle(cx, topH, cw, tabH);
-            pathBar.Visible = pathH > 0; pathBar.Bounds = new Rectangle(cx, topH + tabH, cw, pathH);
-            contentHost.Bounds = new Rectangle(cx, topH + tabH + pathH, cw, Math.Max(0, bodyH - tabH - pathH));
+            contentHost.Bounds = new Rectangle(cx, topH + tabH, cw, Math.Max(0, bodyH - tabH));
             FitContentViews();
             if (paletteOpen)
             {
@@ -221,6 +219,11 @@ namespace FileMeow.Native
             if (paletteOpen && keyData == Keys.Escape)
             {
                 HidePalette();
+                return true;
+            }
+            if (!paletteOpen && keyData == Keys.F5)
+            {
+                RefreshActive();
                 return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);
@@ -322,11 +325,16 @@ namespace FileMeow.Native
             Palette p = Palette.Current; string left; Color tone; string detail = ""; string cursor = "";
             if (active == null || active.View == null)
             {
-                left = "就绪"; tone = p.Green; detail = "原生内核  ·  不内置 Chromium / Electron  ·  Office 标签按需使用系统 WebView2";
+                left = "FileMeow"; tone = p.TextDim; detail = "原生内核  ·  不内置 Chromium / Electron";
             }
-            else if (active.IsDirty) { left = "未保存"; tone = p.Amber; detail = active.View.StatusDetail; cursor = active.View.CursorDetail; }
-            else if (!active.View.CanSave) { left = "只读"; tone = p.TextMuted; detail = active.View.StatusDetail; cursor = active.View.CursorDetail; }
-            else { left = "已保存"; tone = p.Green; detail = active.View.StatusDetail; cursor = active.View.CursorDetail; }
+            else
+            {
+                left = active.Path ?? active.DisplayTitle;
+                tone = active.IsDirty ? p.Amber : p.Green;
+                detail = active.View.StatusDetail; cursor = active.View.CursorDetail;
+                if (active.IsDirty) detail = "未保存  ·  " + detail;
+                else if (!active.View.CanSave) detail = "只读  ·  " + detail;
+            }
             if (statusNote.Length > 0 && DateTime.Now < statusNoteUntil) detail = statusNote + "  ·  " + detail;
             string right = (memoryText.Length > 0 ? memoryText + "  ·  " : "") + tabs.Count + " 个标签  ·  " + AppInfo.Version + " Native";
             statusBar.Set(left, tone, detail, cursor, right);
@@ -353,26 +361,17 @@ namespace FileMeow.Native
         private void BuildBarButtons()
         {
             List<BarButton> modes = new List<BarButton>();
-            List<BarButton> actions = new List<BarButton>();
-            pathBar.PathText = active == null ? "" : (active.Path ?? "未保存的文档 · 按 Ctrl+S 选择保存位置");
-            if (active != null && active.View != null)
+            TextDocumentView tv = active == null ? null : active.View as TextDocumentView;
+            if (tv != null && active.Kind == FileKind.Markdown)
             {
-                DocumentView v = active.View;
-                List<ModeOption> mv = v.GetModes();
-                if (mv != null) foreach (ModeOption m in mv) modes.Add(new BarButton(m.Key, m.Label, "", m.Key == v.ActiveMode, true));
-                if (v is TextDocumentView && v.SupportsFindReplace) actions.Add(new BarButton("find", "查找", "find", false, true));
-                if (v is ImageView)
-                {
-                    actions.Add(new BarButton("zoomfit", "适应", "zoomfit", false, true));
-                    actions.Add(new BarButton("zoom1", "原始", "zoom1", false, true));
-                }
-                bool fav = active.Path != null && Store.IsBookmark(active.Path);
-                actions.Add(new BarButton("external", "外部打开", "external", false, active.Path != null && File.Exists(active.Path)));
-                actions.Add(new BarButton("favorite", fav ? "已收藏" : "收藏", fav ? "favorite-on" : "favorite", fav, active.Path != null));
-                actions.Add(new BarButton("refresh", "刷新", "refresh", false, active.Path != null));
-                actions.Add(new BarButton("save", "保存", "save", false, v.CanSave && (v.IsDirty || active.Path == null)));
+                List<ModeOption> mv = tv.GetModes();
+                if (mv != null) foreach (ModeOption m in mv) modes.Add(new BarButton(m.Key, m.Label, "", m.Key == tv.ActiveMode, true));
             }
-            pathBar.ModeButtons = modes; pathBar.ActionButtons = actions; pathBar.Invalidate();
+            tabStrip.ModeButtons = modes;
+            tabStrip.Favorite = active != null && active.Path != null && Store.IsBookmark(active.Path);
+            tabStrip.FavoriteEnabled = active != null && active.Path != null;
+            tabStrip.PrintEnabled = CanPrintActive();
+            tabStrip.Rebuild(); tabStrip.Invalidate();
         }
 
         public bool PreFilterMessage(ref Message m)
@@ -408,10 +407,19 @@ namespace FileMeow.Native
 
         private bool HandleShortcut(Keys key, bool shift, bool alt)
         {
-            if (alt) return false;
+            if (alt)
+            {
+                if (key == Keys.P && !shift) { PrintActive(); return true; }
+                return false;
+            }
             if (key == Keys.O && !shift) { ShowOpenFileDialog(); return true; }
             if (key == Keys.S && !shift) { SaveActive(); return true; }
-            if (key == Keys.S && shift) { SaveActiveAs(); return true; }
+            if (key == Keys.S && shift)
+            {
+                TextDocumentView source = active == null ? null : active.View as TextDocumentView;
+                if (source != null) { source.SetMode("source"); BuildBarButtons(); UpdateStatus(); }
+                return true;
+            }
             if (key == Keys.W) { CloseActiveTab(); return true; }
             if (key == Keys.P && !shift) { OpenPalette("open"); return true; }
             if (key == Keys.P && shift) { OpenPalette("commands"); return true; }
@@ -422,9 +430,21 @@ namespace FileMeow.Native
             if (key == Keys.H) { ShowFind(true); return true; }
             if (key == Keys.O && shift) { ShowSidebar(SidebarMode.Outline); return true; }
             if (key == Keys.L && shift) { ToggleTheme(); return true; }
-            if (key == Keys.N && !shift) { NewUntitled(FileKind.Text); return true; }
+            if (key == Keys.N && !shift) { OnNewRequested(); return true; }
             if (key == Keys.Tab) { CycleTab(shift ? -1 : 1); return true; }
             if (key == Keys.D && shift) { ToggleSplitMode(); return true; }
+            if (key == Keys.V && shift)
+            {
+                TextDocumentView tv = active == null ? null : active.View as TextDocumentView;
+                if (tv != null && active.Kind == FileKind.Markdown) { tv.SetMode(tv.ActiveMode == "preview" ? "source" : "preview"); BuildBarButtons(); UpdateStatus(); }
+                return true;
+            }
+            if (key == Keys.R && !shift) { RefreshActive(); return true; }
+            if (key == Keys.C && shift)
+            {
+                if (active != null && active.Path != null && ClipboardUtil.TrySetText(active.Path)) ShowStatusNote("已复制完整路径");
+                return true;
+            }
             if (key == Keys.Oemtilde || key == Keys.Oem3) { return false; }
             int n = -1;
             if (key >= Keys.D1 && key <= Keys.D9) n = key - Keys.D1;
@@ -432,6 +452,16 @@ namespace FileMeow.Native
             else if (key >= Keys.NumPad1 && key <= Keys.NumPad9) n = key - Keys.NumPad1;
             if (n >= 0 && !shift && !alt) { if (n < tabs.Count) SelectTab(tabs[n]); return true; }
             return false;
+        }
+
+        internal bool HandlePreviewShortcut(Keys key, bool shift)
+        {
+            return HandleShortcut(key, shift, false);
+        }
+
+        internal bool HandlePreviewShortcut(Keys key, bool shift, bool alt)
+        {
+            return HandleShortcut(key, shift, alt);
         }
 
         private void RestoreStartupDummy() { }

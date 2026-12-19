@@ -41,6 +41,87 @@ const pageKinds = new Map();
 const sseClients = new Map();
 const pageBacklog = new Map();
 const loggedUnhandled = new Set();
+const previewPrintJobs = new Map(); // page token -> [{ html, queuedAt }]
+
+// The original spreadsheet and presentation print dialogs build their own
+// paginated print document, then hand the exact HTML to Electron's
+// webContents.print().  WebView2 owns printing in this build, so retain that
+// generated document until the native print window takes it.  This keeps the
+// editable grid / canvas out of the printout and preserves every page-break
+// decision made by the renderer's own preview.
+function queuePreviewPrint(token, html) {
+  if (!token) return { ok: false, error: 'Office page is not ready' };
+  if (typeof html !== 'string' || html.length === 0) return { ok: false, error: 'Print document is empty' };
+  let list = previewPrintJobs.get(token);
+  if (!list) previewPrintJobs.set(token, (list = []));
+  list.push({ html, queuedAt: Date.now() });
+  if (list.length > 8) list.shift();
+  hostLog('info', 'native print document queued (' + html.length + ' chars)');
+  return { ok: true };
+}
+
+function slidePrintPageSize(layout, orientation, ratio) {
+  const isFull = layout === 'full';
+  const landscape = !isFull && orientation === 'landscape';
+  const r = Number.isFinite(ratio) && ratio > 0 ? Math.min(Math.max(ratio, 0.2), 5) : 16 / 9;
+  const slideW = Math.round(r * 7.5 * 1000) / 1000;
+  return {
+    width: isFull ? slideW : landscape ? 11.69 : 8.27,
+    height: isFull ? 7.5 : landscape ? 8.27 : 11.69,
+  };
+}
+
+function buildSlidePrintHtml(op) {
+  const layout = op.layout || 'full';
+  const isFull = layout === 'full';
+  const landscape = !isFull && op.orientation === 'landscape';
+  const size = slidePrintPageSize(layout, op.orientation, op.widthPx / op.heightPx);
+  const perPage = layout === 'handout2' ? 2 : layout === 'handout3' ? 3 : layout === 'handout6' ? 6 : 1;
+  const srcs = (Array.isArray(op.pngsBase64) ? op.pngsBase64 : []).map((b64) => 'data:image/png;base64,' + b64);
+  const esc = (x) => String(x ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+  const escAttr = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  let body;
+  if (isFull) {
+    body = srcs.map((src) => '<div class="page full"><img src="' + escAttr(src) + '"></div>').join('');
+  } else if (layout === 'notes') {
+    body = srcs.map((src, i) =>
+      '<div class="page notes"><img src="' + escAttr(src) + '"><div class="note">'
+      + esc(Array.isArray(op.notes) ? op.notes[i] : '').replace(/\n/g, '<br>') + '</div></div>').join('');
+  } else {
+    const pages = [];
+    for (let i = 0; i < srcs.length; i += perPage) {
+      const cells = srcs.slice(i, i + perPage).map((src) =>
+        '<div class="cell"><img src="' + escAttr(src) + '">' + (perPage === 3 ? '<div class="rules"></div>' : '') + '</div>').join('');
+      pages.push('<div class="page handout h' + perPage + '">' + cells + '</div>');
+    }
+    body = pages.join('');
+  }
+  const h6Cols = landscape ? '1fr 1fr 1fr' : '1fr 1fr';
+  const frameCss = op.frame && isFull ? '.page.full > img { border: 1px solid #bbb; }' : '';
+  const pageW = size.width, pageH = size.height;
+  const sheetW = isFull ? 11.69 : pageW, sheetH = isFull ? 8.27 : pageH;
+  const pageSize = isFull ? 'A4 landscape' : pageW + 'in ' + pageH + 'in';
+  return '<!doctype html><html><head><meta charset="utf-8"><style>\n'
+    + '@page { margin: 0; }\n'
+    + '@page filemeow-slides { size: ' + pageSize + '; margin: 0; }\n'
+    + "html, body { margin: 0; padding: 0; font-family: -apple-system, 'Segoe UI', sans-serif; }\n"
+    + '.page { page: filemeow-slides; width: ' + sheetW + 'in; height: ' + sheetH + 'in; overflow: hidden; page-break-after: always; box-sizing: border-box; }\n'
+    + '.page:last-of-type { page-break-after: auto; }\n'
+    + '.page > img { display: block; width: 100%; height: 100%; }\n'
+    + '.page.full { display: flex; align-items: center; justify-content: center; }\n'
+    + '.page.full > img { width: auto; height: auto; max-width: 100%; max-height: 100%; }\n'
+    + '.page.handout { padding: 0.4in; display: flex; flex-direction: ' + (landscape && perPage === 2 ? 'row' : 'column') + '; gap: 0.24in; }\n'
+    + '.page.handout .cell { display: flex; gap: 0.2in; align-items: center; flex: 1; min-width: 0; min-height: 0; }\n'
+    + '.page.handout .cell img { border: 1px solid #bbb; object-fit: contain; max-height: 100%; }\n'
+    + '.page.handout.h2 .cell img, .page.handout.h6 .cell img { width: 100%; height: auto; max-height: 100%; }\n'
+    + '.page.handout.h3 .cell img { width: 55%; height: auto; }\n'
+    + '.page.handout.h3 .rules { flex: 1; align-self: stretch; background: repeating-linear-gradient(#fff 0 0.28in, #ccc 0.28in calc(0.28in + 1px)); }\n'
+    + '.page.handout.h6 { display: grid; grid-template-columns: ' + h6Cols + '; grid-auto-rows: 1fr; }\n'
+    + '.page.notes { padding: 0.5in; display: flex; flex-direction: column; }\n'
+    + '.page.notes img { width: ' + (landscape ? 'auto' : '100%') + '; ' + (landscape ? 'max-height: 55%; align-self: center;' : 'height: auto;') + ' border: 1px solid #bbb; }\n'
+    + '.page.notes .note { margin-top: 0.3in; font-size: 11pt; line-height: 1.5; white-space: pre-wrap; }\n'
+    + frameCss + '\n</style></head><body>' + body + '</body></html>';
+}
 
 function getOrCreatePage(token, kind) {
   if (!token) throw new Error('Missing Office page token');
@@ -135,6 +216,24 @@ const sheetsHost = sheetsModule.createOpenDeskOfficeSheetsHost({
 slidesHost.register();
 sheetsHost.register();
 hostLog('info', 'registered handlers: ' + electron.registeredChannels().length);
+
+// Replace Electron's BrowserWindow printing with a queue consumed by the
+// native WebView2 print window.  Registration happens after the vendors have
+// installed their handlers, so these take precedence on the shared facade.
+electron.ipcMain.handle('workbook:print', async (event, request) =>
+  queuePreviewPrint(event && event.sender && event.sender.token, request && request.html));
+electron.ipcMain.handle('slides:print', async (event, op) => {
+  try {
+    return queuePreviewPrint(event && event.sender && event.sender.token, buildSlidePrintHtml(op || {}));
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+});
+// The original handlers create an Electron BrowserWindow.  There is no such
+// window in the native port; the renderer's print dialog already offers the
+// full browser print preview (including Save as PDF) at its Print button.
+electron.ipcMain.handle('workbook:export-pdf', async () => ({ canceled: true }));
+electron.ipcMain.handle('slides:export-pdf', async () => ({ canceled: true }));
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -260,6 +359,7 @@ function closePage(token) {
   pendingEdits.delete(token);
   pageKinds.delete(token);
   pageBacklog.delete(token);
+  previewPrintJobs.delete(token);
   const clients = sseClients.get(token);
   if (clients) {
     for (const res of [...clients]) { try { res.end(); } catch { /* gone */ } }
@@ -345,6 +445,22 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, { ok: true, result: null });
       return;
     }
+    // Host -> renderer event.  `send` above is the opposite direction
+    // (ipcRenderer.send to main); menu actions use ipcRenderer.on listeners,
+    // just like the original Electron host's webContents.send().
+    if (req.method === 'POST' && pathname === '/api/office/push') {
+      if (!token) { sendJson(res, 400, { ok: false, error: '缺少 page' }); return; }
+      const body = await readBody(req);
+      const payload = JSON.parse(body.toString('utf8') || '{}');
+      if (typeof payload.channel !== 'string' || !payload.channel) {
+        sendJson(res, 400, { ok: false, error: '缺少 channel' });
+        return;
+      }
+      const wc = getOrCreatePage(token, kind || payload.kind);
+      wc.send(payload.channel, ...decodeWire(payload.args || []));
+      sendJson(res, 200, { ok: true, result: null });
+      return;
+    }
     if (req.method === 'POST' && pathname === '/api/office/js-result') {
       if (!token) { sendJson(res, 400, { ok: false, error: '缺少 page' }); return; }
       const body = await readBody(req);
@@ -352,6 +468,14 @@ const server = http.createServer(async (req, res) => {
       const accepted = electron.resolveJavaScript(payload.id, payload.ok === true,
         decodeWire(payload.result), payload.error || 'renderer evaluation failed');
       sendJson(res, 200, { ok: true, accepted });
+      return;
+    }
+    if (req.method === 'GET' && pathname === '/api/office/print-job') {
+      if (!token) { sendJson(res, 400, { ok: false, error: '缺 page' }); return; }
+      const list = previewPrintJobs.get(token);
+      const job = list && list.length ? list.shift() : null;
+      if (list && list.length === 0) previewPrintJobs.delete(token);
+      sendJson(res, 200, { ok: true, html: job ? job.html : null });
       return;
     }
     if (req.method === 'GET' && pathname === '/api/office/status') {
